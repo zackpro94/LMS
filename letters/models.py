@@ -667,6 +667,10 @@ class SMSVerificationCode(models.Model):
     expires_at = models.DateTimeField()
     is_used = models.BooleanField(default=False)
     attempts = models.IntegerField(default=0, help_text='Number of failed verification attempts')
+    telegram_chat_id = models.CharField(
+        max_length=64, blank=True, default='', db_index=True,
+        help_text='Telegram chat that requested this code (used for rate limiting)'
+    )
 
     class Meta:
         verbose_name = 'SMS Verification Code'
@@ -686,7 +690,7 @@ class SMSVerificationCode(models.Model):
         return not self.is_used and timezone.now() < self.expires_at and self.attempts < 5
 
     @classmethod
-    def generate_code(cls, user, phone_number):
+    def generate_code(cls, user, phone_number, telegram_chat_id=''):
         """
         Generate a new 6-digit OTP code for the given user.
         Invalidates any existing unused codes for this user.
@@ -703,7 +707,26 @@ class SMSVerificationCode(models.Model):
             code=code,
             phone_number=phone_number,
             expires_at=expires,
+            telegram_chat_id=telegram_chat_id or '',
         )
+
+
+class TelegramBotSession(models.Model):
+    """
+    Conversation state for the Telegram bot (/attach login, current step,
+    messages to clean up). Kept in the database so it survives restarts and
+    is shared by every server process.
+    """
+    chat_id = models.CharField(max_length=64, unique=True)
+    data = models.JSONField(default=dict, blank=True)
+    last_activity = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        verbose_name = 'Telegram Bot Session'
+        verbose_name_plural = 'Telegram Bot Sessions'
+
+    def __str__(self):
+        return f'Telegram session {self.chat_id}'
 
 
 class CustomSMSLog(models.Model):

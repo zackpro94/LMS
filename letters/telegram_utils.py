@@ -4,10 +4,10 @@ import logging
 import secrets
 import string
 import time
-from io import BytesIO
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
+from django.db import transaction
 from django.utils import timezone
 import requests
 
@@ -16,12 +16,17 @@ User = get_user_model()
 
 
 # ---------------------------------------------------------------------------
-# In-memory session store for conversational flows
-# Key: chat_id (str)  →  Value: dict with session data
-# Sessions auto-expire after SESSION_TIMEOUT_MINUTES of inactivity.
+# Session store for conversational flows
+# Stored in the database (TelegramBotSession) so logins survive restarts and
+# are shared by all server processes. Key: chat_id (str); value: a dict.
+# Sessions expire after SESSION_TIMEOUT_MINUTES of inactivity.
 # ---------------------------------------------------------------------------
-_sessions = {}
 SESSION_TIMEOUT_MINUTES = 15
+
+# SMS OTP rate limits for the /attach login
+SMS_COOLDOWN_SECONDS = 60          # minimum gap between codes for one account
+SMS_MAX_PER_USER_PER_HOUR = 5      # codes per account per hour
+SMS_MAX_PER_CHAT_PER_HOUR = 5      # codes requested from one Telegram chat per hour
 
 # Session states
 STATE_AWAITING_PHONE = 'awaiting_phone'
@@ -30,48 +35,113 @@ STATE_AWAITING_REF = 'awaiting_ref'
 STATE_AWAITING_ATTACHMENT = 'awaiting_attachment'
 
 
+def _session_cutoff():
+    return timezone.now() - timezone.timedelta(minutes=SESSION_TIMEOUT_MINUTES)
+
+
+def _locked_session_row(chat_id):
+    """Return the session row for chat_id, locked for update (call inside atomic())."""
+    from .models import TelegramBotSession
+    return TelegramBotSession.objects.select_for_update().filter(chat_id=str(chat_id)).first()
+
+
 def _get_session(chat_id):
     """Get an active session for a chat_id, or None if expired/missing."""
-    session = _sessions.get(chat_id)
-    if session:
-        elapsed = (timezone.now() - session['last_activity']).total_seconds()
-        if elapsed > SESSION_TIMEOUT_MINUTES * 60:
-            _sessions.pop(chat_id, None)
-            return None
-        return session
-    return None
+    from .models import TelegramBotSession
+    chat_id = str(chat_id)
+    row = TelegramBotSession.objects.filter(chat_id=chat_id).first()
+    if not row:
+        return None
+    if row.last_activity < _session_cutoff():
+        TelegramBotSession.objects.filter(pk=row.pk).delete()
+        return None
+    return dict(row.data)
 
 
 def _set_session(chat_id, **kwargs):
     """Create or update a session for a chat_id."""
+    from .models import TelegramBotSession
     chat_id = str(chat_id)
-    session = _sessions.get(chat_id, {})
-    session.update(kwargs)
-    session['last_activity'] = timezone.now()
-    _sessions[chat_id] = session
+    now = timezone.now()
+    with transaction.atomic():
+        row = _locked_session_row(chat_id)
+        if row is None:
+            row = TelegramBotSession(chat_id=chat_id, data={})
+        elif row.last_activity < _session_cutoff():
+            row.data = {}  # expired: start fresh rather than resuming a stale login
+        row.data.update(kwargs)
+        row.last_activity = now
+        row.save()
+    # Purge other expired sessions (cheap indexed delete)
+    TelegramBotSession.objects.filter(last_activity__lt=_session_cutoff()).delete()
+
+
+def _increment_upload_count(chat_id):
+    """Atomically add one to the session's upload_count and return the new value."""
+    with transaction.atomic():
+        row = _locked_session_row(chat_id)
+        if row is None:
+            return 1
+        count = int(row.data.get('upload_count') or 0) + 1
+        row.data['upload_count'] = count
+        row.last_activity = timezone.now()
+        row.save()
+    return count
+
+
+def _sms_rate_limit_message(user, chat_id):
+    """
+    Return a message to send if this OTP request is over a limit, else None.
+    Limits are counted from SMSVerificationCode rows, so they hold across
+    restarts, processes and /cancel or /logout.
+    """
+    from .models import SMSVerificationCode
+    now = timezone.now()
+    hour_ago = now - timezone.timedelta(hours=1)
+
+    chat_count = SMSVerificationCode.objects.filter(
+        telegram_chat_id=str(chat_id), created_at__gte=hour_ago
+    ).count()
+    if chat_count >= SMS_MAX_PER_CHAT_PER_HOUR:
+        return "⏳ Too many verification codes requested from this chat. Please try again in an hour."
+
+    user_codes = SMSVerificationCode.objects.filter(user=user, created_at__gte=hour_ago)
+    if user_codes.count() >= SMS_MAX_PER_USER_PER_HOUR:
+        return "⏳ Too many verification codes requested for this account. Please try again in an hour."
+
+    latest = user_codes.order_by('-created_at').first()
+    if latest:
+        wait = SMS_COOLDOWN_SECONDS - (now - latest.created_at).total_seconds()
+        if wait > 0:
+            return f"⏳ A code was just sent. Please wait {int(wait) + 1} seconds before requesting another."
+    return None
 
 
 def _clear_session(chat_id):
     """Remove a session for a chat_id."""
-    _sessions.pop(str(chat_id), None)
+    from .models import TelegramBotSession
+    TelegramBotSession.objects.filter(chat_id=str(chat_id)).delete()
 
 
 def _track_message(chat_id, message_id):
     """Track a message_id for the chat_id so it can be auto-deleted later."""
     if not message_id:
         return
+    from .models import TelegramBotSession
     chat_id = str(chat_id)
-    session = _sessions.get(chat_id)
-    if session is None:
-        _sessions[chat_id] = {
-            'last_activity': timezone.now(),
-            'tracked_message_ids': []
-        }
-        session = _sessions[chat_id]
-    if 'tracked_message_ids' not in session:
-        session['tracked_message_ids'] = []
-    if message_id not in session['tracked_message_ids']:
-        session['tracked_message_ids'].append(message_id)
+    try:
+        with transaction.atomic():
+            row = _locked_session_row(chat_id)
+            if row is None:
+                row = TelegramBotSession(chat_id=chat_id, data={})
+            ids = row.data.get('tracked_message_ids') or []
+            if message_id not in ids:
+                ids.append(message_id)
+            row.data['tracked_message_ids'] = ids
+            # Tracking does not count as activity, so it doesn't extend a login
+            row.save()
+    except Exception as e:  # never let tracking break message sending
+        logger.warning(f"Failed to track Telegram message {message_id}: {e}")
 
 
 def _cleanup_tracked_messages(chat_id, keep_last=0):
@@ -83,17 +153,18 @@ def _cleanup_tracked_messages(chat_id, keep_last=0):
         keep_last (int): Number of most recent messages to keep (default 0 = delete all)
     """
     chat_id = str(chat_id)
-    session = _sessions.get(chat_id)
-    if not session or not session.get('tracked_message_ids'):
-        return
-
-    all_ids = session['tracked_message_ids']
-    if keep_last > 0 and len(all_ids) > keep_last:
-        to_delete = all_ids[:-keep_last]
-        session['tracked_message_ids'] = all_ids[-keep_last:]
-    else:
-        to_delete = list(all_ids)
-        session['tracked_message_ids'] = []
+    with transaction.atomic():
+        row = _locked_session_row(chat_id)
+        if not row or not row.data.get('tracked_message_ids'):
+            return
+        all_ids = row.data['tracked_message_ids']
+        if keep_last > 0 and len(all_ids) > keep_last:
+            to_delete = all_ids[:-keep_last]
+            row.data['tracked_message_ids'] = all_ids[-keep_last:]
+        else:
+            to_delete = list(all_ids)
+            row.data['tracked_message_ids'] = []
+        row.save(update_fields=['data'])
 
     if to_delete:
         delete_telegram_messages(chat_id, to_delete)
@@ -400,9 +471,17 @@ def _handle_phone_input(chat_id, phone_text):
     user = profile.user
     sms_target = normalized if normalized else (f"+251{digits_only[-9:]}" if len(digits_only) >= 9 else raw)
 
+    # Rate limit before sending anything (each SMS costs money and can be
+    # used to flood a staff member's phone)
+    limit_msg = _sms_rate_limit_message(user, chat_id)
+    if limit_msg:
+        logger.warning(f"Telegram /attach OTP rate limit hit for user {user.id} from chat {chat_id}")
+        send_telegram_message(chat_id, limit_msg)
+        return
+
     # Generate and send OTP
     try:
-        otp = SMSVerificationCode.generate_code(user, sms_target)
+        otp = SMSVerificationCode.generate_code(user, sms_target, telegram_chat_id=chat_id)
         sms_sent = send_sms(sms_target, f"AE LMS: Your verification code is {otp.code}. Expires in 5 minutes.")
         
         if sms_sent:
@@ -645,8 +724,7 @@ def _handle_attachment_upload(chat_id, message):
         attachment.file.save(file_name, content_file, save=False)
         attachment.save()
 
-        upload_count = session.get('upload_count', 0) + 1
-        _set_session(chat_id, upload_count=upload_count)
+        upload_count = _increment_upload_count(chat_id)
 
         total_attachments = letter.attachments.count()
         send_telegram_message(

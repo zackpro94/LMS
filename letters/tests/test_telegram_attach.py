@@ -295,3 +295,99 @@ class TelegramWebhookSecretTests(TestCase):
             resp = self.client.post(self.url, data='not json', content_type='application/json')
         self.assertEqual(resp.status_code, 500)
         self.assertNotIn('error', resp.json())
+
+
+class TelegramSessionStorageTests(TestCase):
+    """Bot logins are stored in the database and expire after inactivity."""
+
+    def test_session_is_stored_in_database(self):
+        from letters.models import TelegramBotSession
+        from letters.telegram_utils import _set_session
+        _set_session('42', state=STATE_AWAITING_REF, authenticated_user_id=7)
+        row = TelegramBotSession.objects.get(chat_id='42')
+        self.assertEqual(row.data['authenticated_user_id'], 7)
+        self.assertEqual(_get_session('42')['state'], STATE_AWAITING_REF)
+
+    def test_expired_session_is_dropped(self):
+        from letters.models import TelegramBotSession
+        from letters.telegram_utils import _set_session, SESSION_TIMEOUT_MINUTES
+        _set_session('43', authenticated_user_id=7)
+        TelegramBotSession.objects.filter(chat_id='43').update(
+            last_activity=timezone.now() - timezone.timedelta(minutes=SESSION_TIMEOUT_MINUTES + 1))
+        self.assertIsNone(_get_session('43'))
+        self.assertFalse(TelegramBotSession.objects.filter(chat_id='43').exists())
+
+    def test_expired_session_is_not_resumed_by_set(self):
+        from letters.models import TelegramBotSession
+        from letters.telegram_utils import _set_session, SESSION_TIMEOUT_MINUTES
+        _set_session('44', authenticated_user_id=7)
+        TelegramBotSession.objects.filter(chat_id='44').update(
+            last_activity=timezone.now() - timezone.timedelta(minutes=SESSION_TIMEOUT_MINUTES + 1))
+        _set_session('44', state=STATE_AWAITING_PHONE)
+        self.assertNotIn('authenticated_user_id', _get_session('44'))
+
+    def test_tracking_messages_does_not_extend_login(self):
+        from letters.models import TelegramBotSession
+        from letters.telegram_utils import _set_session, _track_message
+        _set_session('45', authenticated_user_id=7)
+        old = timezone.now() - timezone.timedelta(minutes=5)
+        TelegramBotSession.objects.filter(chat_id='45').update(last_activity=old)
+        _track_message('45', 900)
+        row = TelegramBotSession.objects.get(chat_id='45')
+        self.assertEqual(row.last_activity, old)
+        self.assertEqual(row.data['tracked_message_ids'], [900])
+
+
+@patch('letters.telegram_utils.send_telegram_message')
+@patch('letters.sms_utils.send_sms', return_value=True)
+class TelegramOTPRateLimitTests(TestCase):
+    def setUp(self):
+        self.chat_id = '777'
+        self.user = User.objects.create_user(username='ratelimited', password='Password123!')
+        profile, _ = UserProfile.objects.get_or_create(user=self.user)
+        profile.phone_number = '0911000111'
+        profile.save()
+
+    def _request_code(self, chat_id=None):
+        chat_id = chat_id or self.chat_id
+        handle_telegram_webhook({'message': {'chat': {'id': int(chat_id)}, 'text': '/attach'}})
+        handle_telegram_webhook({'message': {'chat': {'id': int(chat_id)}, 'text': '0911000111'}})
+
+    def _age_codes(self, seconds):
+        SMSVerificationCode.objects.update(
+            created_at=timezone.now() - timezone.timedelta(seconds=seconds))
+
+    def test_cooldown_blocks_immediate_resend(self, mock_sms, mock_tg):
+        self._request_code()
+        self._request_code()
+        self.assertEqual(mock_sms.call_count, 1)
+        self.assertIn('Please wait', mock_tg.call_args[0][1])
+        self.assertEqual(_get_session(self.chat_id).get('state'), STATE_AWAITING_PHONE)
+
+    def test_resend_allowed_after_cooldown(self, mock_sms, mock_tg):
+        self._request_code()
+        self._age_codes(61)
+        self._request_code()
+        self.assertEqual(mock_sms.call_count, 2)
+
+    def test_hourly_limit_per_user(self, mock_sms, mock_tg):
+        from letters.telegram_utils import SMS_MAX_PER_USER_PER_HOUR
+        for i in range(SMS_MAX_PER_USER_PER_HOUR):
+            self._request_code(chat_id=str(1000 + i))  # different chats
+            self._age_codes(61)
+        self._request_code(chat_id='2000')
+        self.assertEqual(mock_sms.call_count, SMS_MAX_PER_USER_PER_HOUR)
+        self.assertIn('this account', mock_tg.call_args[0][1])
+
+    def test_hourly_limit_per_chat(self, mock_sms, mock_tg):
+        from letters.telegram_utils import SMS_MAX_PER_CHAT_PER_HOUR
+        for i in range(SMS_MAX_PER_CHAT_PER_HOUR):
+            user = User.objects.create_user(username=f'u{i}', password='x')
+            p, _ = UserProfile.objects.get_or_create(user=user)
+            p.phone_number = f'09110002{i:02d}'
+            p.save()
+            handle_telegram_webhook({'message': {'chat': {'id': 777}, 'text': '/attach'}})
+            handle_telegram_webhook({'message': {'chat': {'id': 777}, 'text': p.phone_number}})
+        self._request_code()
+        self.assertEqual(mock_sms.call_count, SMS_MAX_PER_CHAT_PER_HOUR)
+        self.assertIn('this chat', mock_tg.call_args[0][1])
