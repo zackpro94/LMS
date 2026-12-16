@@ -214,7 +214,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="{% static 'js/main.js' %}?v=4"></script>
-  <script src="{% static 'js/websocket.js' %}"></script>
+  <script src="{% static 'js/websocket.js' %}?v=2"></script>
   {% if request.user.is_authenticated %}
   <script>
     // Notification functionality
@@ -284,6 +284,12 @@
         }
       }
       
+      function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, ch => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[ch]));
+      }
+
       function renderNotifications(notifications) {
         if (notifications.length === 0) {
           notificationList.innerHTML = '<div class="p-4 text-center text-muted">No notifications</div>';
@@ -291,15 +297,15 @@
         }
         
         notificationList.innerHTML = notifications.map(notification => `
-          <a href="${notification.url}" class="dropdown-item notification-item ${notification.is_read ? '' : 'bg-light'}" data-id="${notification.id}">
+          <a href="${escapeHtml(notification.url)}" class="dropdown-item notification-item ${notification.is_read ? '' : 'bg-light'}" data-id="${notification.id}">
             <div class="d-flex gap-2">
               <div class="notification-icon">
                 <i class="bi ${notification.icon} text-${notification.color}"></i>
               </div>
               <div class="flex-grow-1">
-                <div class="fw-semibold small">${notification.title}</div>
-                <div class="text-muted small text-truncate">${notification.message}</div>
-                <div class="text-muted small" style="font-size: 0.75rem;">${notification.time_ago}</div>
+                <div class="fw-semibold small">${escapeHtml(notification.title)}</div>
+                <div class="text-muted small text-truncate">${escapeHtml(notification.message)}</div>
+                <div class="text-muted small" style="font-size: 0.75rem;">${escapeHtml(notification.time_ago)}</div>
               </div>
               ${!notification.is_read ? '<div class="notification-dot"></div>' : ''}
             </div>

@@ -2305,6 +2305,8 @@ class NotificationAPIView(LoginRequiredMixin, View):
             # Get icon based on notification type
             icon_map = {
                 'letter_assigned': 'bi-envelope',
+                'letter_forwarded': 'bi-forward-fill',
+                'letter_cc': 'bi-people',
                 'status_changed': 'bi-arrow-repeat',
                 'action_added': 'bi-list-check',
                 'attachment_added': 'bi-paperclip',
@@ -2314,6 +2316,8 @@ class NotificationAPIView(LoginRequiredMixin, View):
             
             color_map = {
                 'letter_assigned': 'primary',
+                'letter_forwarded': 'primary',
+                'letter_cc': 'info',
                 'status_changed': 'info',
                 'action_added': 'success',
                 'attachment_added': 'warning',

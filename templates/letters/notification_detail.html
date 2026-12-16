@@ -10,19 +10,7 @@
       <div class="card-header bg-transparent">
         <div class="d-flex align-items-center gap-3">
           <div class="notification-icon">
-            {% if notification.notification_type == 'letter_assigned' %}
-              <i class="bi bi-envelope text-primary"></i>
-            {% elif notification.notification_type == 'status_changed' %}
-              <i class="bi bi-arrow-repeat text-info"></i>
-            {% elif notification.notification_type == 'action_added' %}
-              <i class="bi bi-list-check text-success"></i>
-            {% elif notification.notification_type == 'attachment_added' %}
-              <i class="bi bi-paperclip text-warning"></i>
-            {% elif notification.notification_type == 'overdue_warning' %}
-              <i class="bi bi-exclamation-triangle text-danger"></i>
-            {% else %}
-              <i class="bi bi-bell text-secondary"></i>
-            {% endif %}
+            {% include 'letters/includes/notification_icon.html' %}
           </div>
           <div>
             <h5 class="card-title mb-0">{{ notification.title }}</h5>

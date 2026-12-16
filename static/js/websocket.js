@@ -66,7 +66,7 @@ class WebSocketClient {
         }
 
         // Show toast notification
-        this.showToast(notification.title, notification.message);
+        this.showToast(notification.title, notification.message, notification.related_letter_id);
         
         // Play notification sound
         this.playNotificationSound();
@@ -80,7 +80,7 @@ class WebSocketClient {
         }
     }
 
-    showToast(title, message) {
+    showToast(title, message, letterId) {
         // Check if toast container exists
         let container = document.querySelector('.toast-container');
         if (!container) {
@@ -93,17 +93,27 @@ class WebSocketClient {
         const toastHtml = `
             <div id="${toastId}" class="toast" role="alert" aria-live="assertive" aria-atomic="true">
                 <div class="toast-header">
-                    <strong class="me-auto">${title}</strong>
+                    <strong class="me-auto" data-toast-title></strong>
                     <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Close"></button>
                 </div>
                 <div class="toast-body">
-                    ${message}
+                    <div data-toast-message style="white-space: pre-line;"></div>
                 </div>
             </div>
         `;
 
         container.insertAdjacentHTML('beforeend', toastHtml);
         const toastElement = document.getElementById(toastId);
+        // Plain text only: titles and messages carry user-typed notes and subjects.
+        toastElement.querySelector('[data-toast-title]').textContent = title || '';
+        toastElement.querySelector('[data-toast-message]').textContent = message || '';
+        if (letterId) {
+            const link = document.createElement('a');
+            link.href = `/letters/${encodeURIComponent(letterId)}/`;
+            link.className = 'btn btn-sm btn-primary mt-2';
+            link.textContent = 'View letter';
+            toastElement.querySelector('.toast-body').appendChild(link);
+        }
         const toast = new bootstrap.Toast(toastElement);
         toast.show();
 
