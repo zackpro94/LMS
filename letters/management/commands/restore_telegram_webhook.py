@@ -29,5 +29,5 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.SUCCESS(f'[SUCCESS] Webhook registered: {webhook_url}'))
             else:
                 self.stderr.write(self.style.ERROR(f'Failed to restore webhook: {res}'))
-        except requests.exceptions.RequestException as e:
+        except (requests.exceptions.RequestException, ValueError) as e:
             self.stderr.write(self.style.ERROR(f'Request failed: {e}'))

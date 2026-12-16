@@ -16,7 +16,7 @@ class Command(BaseCommand):
 
         commands = [
             {'command': 'start', 'description': 'Get started with AE LMS Bot'},
-            {'command': 'attach', 'description': 'Upload attachments to old archive letters'},
+            {'command': 'attach', 'description': 'Upload attachments to a letter (new or old archive)'},
             {'command': 'done', 'description': 'Finish uploading attachments'},
             {'command': 'cancel', 'description': 'Cancel current operation'},
             {'command': 'clear', 'description': 'Clear chat history'},
@@ -36,6 +36,6 @@ class Command(BaseCommand):
                 self.stderr.write(
                     self.style.ERROR(f"Failed: {result.get('description', 'Unknown error')}")
                 )
-        except requests.exceptions.RequestException as e:
+        except (requests.exceptions.RequestException, ValueError) as e:
             self.stderr.write(self.style.ERROR(f'Request failed: {e}'))
 
