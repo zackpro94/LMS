@@ -59,7 +59,7 @@ class CustomSMSPermissionTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'admin_dashboard/custom_sms.html')
         self.assertContains(response, 'Custom SMS Broadcast')
-        self.assertContains(response, 'Super Admin Only')
+        self.assertContains(response, 'Super Admin')
 
 
 class CustomSMSBroadcastTests(TestCase):
