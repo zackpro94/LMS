@@ -39,6 +39,7 @@ urlpatterns = [
 
     # Action log & attachments
     path('letters/<int:pk>/action/', views.AddActionView.as_view(), name='add_action'),
+    path('letters/<int:pk>/forward/', views.ForwardLetterView.as_view(), name='letter_forward'),
     path('letters/<int:pk>/attach/', views.AddAttachmentView.as_view(), name='add_attachment'),
     path('letters/<int:letter_pk>/attachments/<int:attachment_pk>/delete/', views.AttachmentDeleteView.as_view(), name='delete_attachment'),
     path('letters/attachments/<int:pk>/track/', views.TrackAttachmentView.as_view(), name='track_attachment'),

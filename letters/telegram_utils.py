@@ -653,7 +653,7 @@ def _handle_otp_input(chat_id, otp_text):
 def _handle_ref_input(chat_id, ref_text):
     """Handle reference number lookup."""
     from .models import Letter
-    from .permissions import user_can_view_letter
+    from .permissions import user_can_edit_letter
 
     session = _get_session(chat_id)
     if not session:
@@ -677,7 +677,7 @@ def _handle_ref_input(chat_id, ref_text):
 
         # Same response whether the letter is missing or belongs to another
         # department, so the bot does not reveal which references exist.
-        if not letter or not user_can_view_letter(user, letter):
+        if not letter or not user_can_edit_letter(user, letter):
             _bot_reply(
                 chat_id,
                 f"❌ No letter found with ref: <b>{html.escape(ref)}</b>\n\n"

@@ -12,6 +12,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, Q
 from django.http import JsonResponse, HttpResponseRedirect, HttpResponse
+from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views import View
@@ -32,6 +33,7 @@ from .forms import (
     ActionLogForm, AttachmentForm, LetterForm, DepartmentForm, CategoryForm, StaffForm,
     IncomingLetterForm, OutgoingLetterForm, UserProfileForm, UserPreferencesForm, CustomPasswordChangeForm,
     OldArchiveIncomingForm, OldArchiveOutgoingForm, OldArchiveExcelImportForm,
+    ForwardLetterForm,
 )
 from .models import (
     ActionLog, Attachment, AttachmentView, Department, Letter, Category, SavedSearch,
@@ -40,7 +42,8 @@ from .models import (
 from django.core.files.base import ContentFile
 from .permissions import (
     user_can_close, user_can_view_all_letters, user_can_view_letter, user_can_view_attachment_logs,
-    CanViewLetterMixin, SuperuserOrAdminRequiredMixin, SuperuserRequiredMixin,
+    user_can_edit_letter, user_can_forward_letter, shared_letters_q,
+    CanViewLetterMixin, CanEditLetterMixin, SuperuserOrAdminRequiredMixin, SuperuserRequiredMixin,
 )
 from .export_utils import export_letters_to_excel, export_letters_to_pdf
 from .archive_import import import_archive_letters_from_excel, generate_sample_archive_excel
@@ -84,17 +87,27 @@ def create_notification(recipient, notification_type, title, message, related_le
     send_telegram_notification(recipient, title, message, url)
 
 
-def get_user_letter_queryset(user, qs=None):
-    """Filters a letter queryset based on the user's role and assigned department."""
+def get_user_letter_queryset(user, qs=None, include_shared=False):
+    """
+    Filters a letter queryset based on the user's role and assigned department.
+
+    By default this is the set of letters the user can work on (edit, log
+    actions, upload). Pass include_shared=True for read-only listings, to also
+    include letters copied (CC) to the user or their department, or that they
+    held before it was forwarded.
+    """
     if qs is None:
         qs = Letter.objects.all()
     if not user_can_view_all_letters(user):
         user_depts = user.departments.all()
-        qs = qs.filter(
+        visible = (
             Q(assigned_department__in=user_depts) |
             Q(assigned_person=user) |
             Q(created_by=user)
         )
+        if include_shared:
+            visible |= shared_letters_q(user)
+        qs = qs.filter(visible)
     return qs
 
 
@@ -175,7 +188,7 @@ class LetterSearchView(LoginRequiredMixin, View):
         filter_type = request.GET.get('type', 'ALL').upper()
         limit = min(int(request.GET.get('limit', 15)), 50)
         
-        letters_qs = get_user_letter_queryset(request.user)
+        letters_qs = get_user_letter_queryset(request.user, include_shared=True)
         
         if filter_type == 'INCOMING':
             letters_qs = letters_qs.filter(direction='INCOMING', is_old_archive=False)
@@ -288,7 +301,7 @@ class LetterListView(LoginRequiredMixin, AjaxListMixin, FilterView):
 
     def get_queryset(self):
         qs = super().get_queryset().filter(is_old_archive=False)
-        qs = get_user_letter_queryset(self.request.user, qs)
+        qs = get_user_letter_queryset(self.request.user, qs, include_shared=True)
         qs = qs.select_related(
             'assigned_department', 'assigned_person', 'created_by', 'category',
         )
@@ -686,6 +699,18 @@ class LetterDetailView(LoginRequiredMixin, CanViewLetterMixin, DetailView):
         )
 
         ctx['action_count'] = ctx['action_logs'].count()
+
+        # Forwarding & CC
+        user = self.request.user
+        ctx['can_edit'] = user_can_edit_letter(user, letter)
+        ctx['can_forward'] = user_can_forward_letter(user, letter)
+        if ctx['can_forward']:
+            ctx['forward_form'] = ForwardLetterForm(letter=letter)
+        ctx['forwards'] = letter.forwards.select_related(
+            'forwarded_by', 'from_department', 'from_person', 'to_department', 'to_person',
+        ).prefetch_related('cc_departments', 'cc_users')
+        ctx['cc_departments'] = letter.cc_departments.all()
+        ctx['cc_users'] = letter.cc_users.all()
         
         # Set status flow based on letter direction
         if letter.direction == Letter.INCOMING:
@@ -812,7 +837,7 @@ class OutgoingLetterCreateView(LetterCreateView):
         return reverse('letters:outgoing_letter_list')
 
 
-class LetterUpdateView(LoginRequiredMixin, CanViewLetterMixin, UpdateView):
+class LetterUpdateView(LoginRequiredMixin, CanEditLetterMixin, UpdateView):
     model = Letter
     template_name = 'letters/letter_form.html'
 
@@ -969,6 +994,42 @@ class LetterDeleteView(LoginRequiredMixin, DeleteView):
         letter = self.get_object()
         messages.success(request, f'Letter {letter.reference_no} has been deleted.')
         return super().delete(request, *args, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Forward letter / send CC copies (POST from detail page)
+# ---------------------------------------------------------------------------
+class ForwardLetterView(LoginRequiredMixin, View):
+    def post(self, request, pk):
+        from .forwarding import forward_letter
+
+        letter = get_object_or_404(Letter, pk=pk)
+        if not user_can_forward_letter(request.user, letter):
+            raise PermissionDenied('You cannot forward this letter.')
+
+        form = ForwardLetterForm(request.POST, letter=letter)
+        if not form.is_valid():
+            for errors in form.errors.values():
+                for error in errors:
+                    messages.error(request, f'Letter not forwarded: {error}')
+            return redirect(f'{letter.get_absolute_url()}#forward')
+
+        data = form.cleaned_data
+        forward = forward_letter(
+            letter,
+            by_user=request.user,
+            note=data['note'],
+            to_department=data['to_department'],
+            to_person=data['to_person'],
+            cc_departments=data['cc_departments'],
+            cc_users=data['cc_users'],
+            due_date=data['due_date'],
+        )
+        if forward.reassigned:
+            messages.success(request, f'Letter {letter.reference_no or ""} forwarded.')
+        else:
+            messages.success(request, 'Copies sent.')
+        return redirect(letter.get_absolute_url())
 
 
 # ---------------------------------------------------------------------------
@@ -1371,7 +1432,7 @@ class ExportActionsView(LoginRequiredMixin, View):
     """Export action logs for a letter to Excel/PDF."""
     
     def get(self, request, pk):
-        letters_qs = get_user_letter_queryset(request.user)
+        letters_qs = get_user_letter_queryset(request.user, include_shared=True)
         letter = get_object_or_404(letters_qs, pk=pk)
         actions = letter.actions.select_related('action_by')
         

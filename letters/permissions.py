@@ -66,8 +66,12 @@ def user_can_view_all_letters(user):
     return False
 
 
-def user_can_view_letter(user, letter):
-    """Return True if user is authorized to view a specific letter."""
+def user_can_edit_letter(user, letter):
+    """
+    Return True if user may work on a letter: edit it, log actions, upload
+    attachments and forward it. This is the letter's current holder
+    (department or person), its creator, or someone who can view all letters.
+    """
     if not user.is_authenticated:
         return False
     if user_can_view_all_letters(user):
@@ -78,6 +82,44 @@ def user_can_view_letter(user, letter):
         (letter.assigned_person == user) or
         (letter.created_by == user)
     )
+
+
+def shared_letters_q(user):
+    """
+    Q matching letters shared with the user read-only: they or their
+    department were copied (CC), or held/forwarded the letter earlier.
+    Uses id__in subqueries so callers get no duplicate rows.
+    """
+    from django.db.models import Q
+    from .models import Letter, LetterForward
+
+    user_depts = user.departments.all()
+    cc_dept_ids = Letter.cc_departments.through.objects.filter(
+        department__in=user_depts).values('letter_id')
+    cc_user_ids = Letter.cc_users.through.objects.filter(user=user).values('letter_id')
+    past_holder_ids = LetterForward.objects.filter(
+        Q(from_department__in=user_depts) | Q(from_person=user) | Q(forwarded_by=user)
+    ).values('letter_id')
+    return Q(id__in=cc_dept_ids) | Q(id__in=cc_user_ids) | Q(id__in=past_holder_ids)
+
+
+def user_can_view_letter(user, letter):
+    """Return True if user may view a letter (edit access or a shared copy)."""
+    if not user.is_authenticated:
+        return False
+    if user_can_edit_letter(user, letter):
+        return True
+    from .models import Letter
+    return Letter.objects.filter(pk=letter.pk).filter(shared_letters_q(user)).exists()
+
+
+def user_can_forward_letter(user, letter):
+    """Incoming, non-archive letters that are still open can be forwarded by their editors."""
+    if letter.direction != 'INCOMING' or getattr(letter, 'is_old_archive', False):
+        return False
+    if letter.status in ('CLOSED', 'ARCHIVED'):
+        return False
+    return user_can_edit_letter(user, letter)
 
 
 def user_can_view_attachment_logs(user, attachment=None):
@@ -101,6 +143,16 @@ class CanViewLetterMixin(BasePermissionMixin):
             return False
         letter = self.get_object()
         return user_can_view_letter(self.request.user, letter)
+
+
+class CanEditLetterMixin(BasePermissionMixin):
+    """Allow changes only for users who can work on the letter (not read-only copies)."""
+    permission_denied_message = "You have read-only access to this letter."
+
+    def test_func(self):
+        if not self.request.user.is_authenticated:
+            return False
+        return user_can_edit_letter(self.request.user, self.get_object())
 
 
 class SuperuserRequiredMixin(BasePermissionMixin):
