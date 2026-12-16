@@ -209,3 +209,89 @@ class TelegramAttachFlowTestCase(TestCase):
         session = _get_session(self.chat_id)
         # Should stay on awaiting_phone
         self.assertEqual(session.get('state'), STATE_AWAITING_PHONE)
+
+
+class TelegramRefLookupSecurityTests(TestCase):
+    """Reference lookup: exact match only, department check, HTML escaping."""
+
+    def setUp(self):
+        from letters.telegram_utils import _set_session
+        self.chat_id = '555000111'
+        _clear_session(self.chat_id)
+        self.owner = User.objects.create_user(username='owner', password='Password123!')
+        self.other = User.objects.create_user(username='other', password='Password123!')
+        self.letter = Letter.objects.create(
+            subject='Contract <b>& annex</b>',
+            direction=Letter.INCOMING,
+            date=timezone.now().date(),
+            sender='Ministry <of> Construction',
+            reference_no='AE/OLD/0077/99',
+            is_old_archive=True,
+            created_by=self.owner,
+        )
+        self._set_session = _set_session
+
+    def tearDown(self):
+        _clear_session(self.chat_id)
+
+    def _send_ref(self, user, text):
+        self._set_session(self.chat_id, state=STATE_AWAITING_REF, user_id=user.id,
+                          authenticated_user_id=user.id)
+        handle_telegram_webhook({'message': {'chat': {'id': int(self.chat_id)}, 'text': text}})
+        return _get_session(self.chat_id)
+
+    @patch('letters.telegram_utils.send_telegram_message')
+    def test_partial_reference_is_rejected(self, mock_tg):
+        session = self._send_ref(self.owner, 'OLD/0077')
+        self.assertEqual(session.get('state'), STATE_AWAITING_REF)
+        self.assertIsNone(session.get('letter_id'))
+
+    @patch('letters.telegram_utils.send_telegram_message')
+    def test_user_without_access_cannot_attach(self, mock_tg):
+        session = self._send_ref(self.other, 'AE/OLD/0077/99')
+        self.assertEqual(session.get('state'), STATE_AWAITING_REF)
+        self.assertIsNone(session.get('letter_id'))
+
+    @patch('letters.telegram_utils.send_telegram_message')
+    def test_letter_details_are_html_escaped(self, mock_tg):
+        session = self._send_ref(self.owner, 'ae/old/0077/99')
+        self.assertEqual(session.get('state'), STATE_AWAITING_ATTACHMENT)
+        sent = mock_tg.call_args[0][1]
+        self.assertIn('Contract &lt;b&gt;&amp; annex&lt;/b&gt;', sent)
+        self.assertIn('Ministry &lt;of&gt; Construction', sent)
+        self.assertNotIn('<of>', sent)
+
+    @patch('letters.telegram_utils.send_telegram_message')
+    def test_unknown_reference_is_escaped_in_reply(self, mock_tg):
+        self._send_ref(self.owner, '<script>')
+        self.assertIn('&lt;script&gt;', mock_tg.call_args[0][1])
+
+
+class TelegramWebhookSecretTests(TestCase):
+    url = '/telegram/webhook/'
+
+    def _post(self, **kwargs):
+        return self.client.post(self.url, data='{"update_id": 1}',
+                                content_type='application/json', **kwargs)
+
+    def test_header_secret_accepted(self):
+        with self.settings(TELEGRAM_WEBHOOK_SECRET='s3cret'):
+            resp = self._post(HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN='s3cret')
+        self.assertEqual(resp.status_code, 200)
+
+    def test_legacy_query_secret_accepted(self):
+        with self.settings(TELEGRAM_WEBHOOK_SECRET='s3cret'):
+            resp = self.client.post(self.url + '?secret=s3cret', data='{"update_id": 1}',
+                                    content_type='application/json')
+        self.assertEqual(resp.status_code, 200)
+
+    def test_wrong_or_missing_secret_rejected(self):
+        with self.settings(TELEGRAM_WEBHOOK_SECRET='s3cret'):
+            self.assertEqual(self._post(HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN='nope').status_code, 403)
+            self.assertEqual(self._post().status_code, 403)
+
+    def test_error_details_not_returned(self):
+        with self.settings(TELEGRAM_WEBHOOK_SECRET=''):
+            resp = self.client.post(self.url, data='not json', content_type='application/json')
+        self.assertEqual(resp.status_code, 500)
+        self.assertNotIn('error', resp.json())

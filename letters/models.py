@@ -691,11 +691,11 @@ class SMSVerificationCode(models.Model):
         Generate a new 6-digit OTP code for the given user.
         Invalidates any existing unused codes for this user.
         """
-        import random
+        import secrets
         # Invalidate previous unused codes
         cls.objects.filter(user=user, is_used=False).update(is_used=True)
-        # Generate 6-digit code
-        code = f'{random.randint(100000, 999999)}'
+        # Generate 6-digit code with a cryptographically secure generator
+        code = f'{secrets.randbelow(900000) + 100000}'
         # Code expires in 5 minutes
         expires = timezone.now() + timezone.timedelta(minutes=5)
         return cls.objects.create(

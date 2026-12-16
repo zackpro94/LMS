@@ -2411,24 +2411,33 @@ class TelegramWebhookView(View):
     
     def post(self, request):
         try:
-            # Validate webhook secret if configured
+            # Validate webhook secret if configured. Telegram sends the secret
+            # registered via setWebhook(secret_token=...) in this header.
+            # The ?secret= query parameter is still accepted so a webhook
+            # registered the old way keeps working until it is re-registered.
+            import hmac
             from django.conf import settings
-            secret = request.GET.get('secret')
-            if settings.TELEGRAM_WEBHOOK_SECRET and settings.TELEGRAM_WEBHOOK_SECRET != 'your-secret-token-here':
-                if secret != settings.TELEGRAM_WEBHOOK_SECRET:
-                    logger.error(f"Invalid webhook secret: {secret}")
+            expected = settings.TELEGRAM_WEBHOOK_SECRET
+            if expected and expected != 'your-secret-token-here':
+                provided = (
+                    request.headers.get('X-Telegram-Bot-Api-Secret-Token')
+                    or request.GET.get('secret')
+                    or ''
+                )
+                if not hmac.compare_digest(provided.encode(), expected.encode()):
+                    logger.warning("Rejected Telegram webhook call with invalid secret")
                     return JsonResponse({'ok': False, 'error': 'Invalid secret'}, status=403)
-            
+
             from .telegram_utils import handle_telegram_webhook
-            
+
             import json
             update = json.loads(request.body)
             result = handle_telegram_webhook(update)
-            
+
             return JsonResponse(result)
-        except Exception as e:
-            logger.error(f"Telegram webhook error: {str(e)}")
-            return JsonResponse({'ok': False, 'error': str(e)}, status=500)
+        except Exception:
+            logger.exception("Telegram webhook error")
+            return JsonResponse({'ok': False}, status=500)
     
     def get(self, request):
         # Telegram sends a GET request to verify the webhook

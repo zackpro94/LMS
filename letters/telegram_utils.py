@@ -1,4 +1,5 @@
 """Telegram notification utilities for sending messages via Telegram Bot API."""
+import html
 import logging
 import secrets
 import string
@@ -228,10 +229,6 @@ def send_telegram_message(chat_id, message, parse_mode='HTML'):
     except requests.exceptions.RequestException as e:
         logger.error(f'Failed to send Telegram message: {str(e)}')
         return False
-            
-    except requests.exceptions.RequestException as e:
-        logger.error(f'Failed to send Telegram message: {str(e)}')
-        return False
 
 
 def send_telegram_notification(user, title, message, url=None):
@@ -335,7 +332,7 @@ def _handle_attach_command(chat_id):
         user_id = session.get('authenticated_user_id')
         try:
             user = User.objects.get(id=user_id)
-            display_name = user.get_full_name() or user.username
+            display_name = html.escape(user.get_full_name() or user.username)
             _set_session(chat_id, state=STATE_AWAITING_REF, user_id=user.id, letter_id=None, upload_count=0)
             send_telegram_message(
                 chat_id,
@@ -412,7 +409,7 @@ def _handle_phone_input(chat_id, phone_text):
             _set_session(chat_id, state=STATE_AWAITING_OTP, user_id=user.id, phone=sms_target)
             send_telegram_message(
                 chat_id,
-                f"🔐 OTP sent via SMS to <b>{raw}</b>\n\n"
+                f"🔐 OTP sent via SMS to <b>{html.escape(raw)}</b>\n\n"
                 "Enter the 6-digit code:"
             )
         else:
@@ -489,7 +486,7 @@ def _handle_otp_input(chat_id, otp_text):
         _cleanup_tracked_messages(chat_id)
 
         # Get display name
-        display_name = user.get_full_name() or user.username
+        display_name = html.escape(user.get_full_name() or user.username)
 
         _set_session(
             chat_id,
@@ -514,6 +511,7 @@ def _handle_otp_input(chat_id, otp_text):
 def _handle_ref_input(chat_id, ref_text):
     """Handle reference number lookup."""
     from .models import Letter
+    from .permissions import user_can_view_letter
 
     session = _get_session(chat_id)
     if not session:
@@ -523,23 +521,26 @@ def _handle_ref_input(chat_id, ref_text):
     ref = ref_text.strip()
 
     try:
+        user = User.objects.filter(id=session.get('user_id')).first()
+        if not user:
+            send_telegram_message(chat_id, "❌ Session error. Please start again with /attach")
+            _clear_session(chat_id)
+            return
+
+        # Exact (case-insensitive) match only: a partial match could silently
+        # attach files to the wrong letter.
         letter = Letter.objects.filter(
             reference_no__iexact=ref,
             is_old_archive=True
         ).first()
 
-        if not letter:
-            # Try a looser match (contains)
-            letter = Letter.objects.filter(
-                reference_no__icontains=ref,
-                is_old_archive=True
-            ).first()
-
-        if not letter:
+        # Same response whether the letter is missing or belongs to another
+        # department, so the bot does not reveal which references exist.
+        if not letter or not user_can_view_letter(user, letter):
             send_telegram_message(
                 chat_id,
-                f"❌ No old archive letter found with ref: <b>{ref}</b>\n\n"
-                "Please check and try again, or type /cancel to cancel."
+                f"❌ No old archive letter found with ref: <b>{html.escape(ref)}</b>\n\n"
+                "Please check the full reference number and try again, or type /cancel to cancel."
             )
             return
 
@@ -547,9 +548,9 @@ def _handle_ref_input(chat_id, ref_text):
         direction_emoji = "📥" if letter.direction == 'INCOMING' else "📤"
         contact = ""
         if letter.direction == 'INCOMING' and letter.sender:
-            contact = f"\n👤 From: {letter.sender}"
+            contact = f"\n👤 From: {html.escape(str(letter.sender))}"
         elif letter.direction == 'OUTGOING' and letter.recipient:
-            contact = f"\n👤 To: {letter.recipient}"
+            contact = f"\n👤 To: {html.escape(str(letter.recipient))}"
 
         existing_count = letter.attachments.count()
         existing_info = f"\n📁 Existing attachments: {existing_count}" if existing_count > 0 else ""
@@ -558,8 +559,8 @@ def _handle_ref_input(chat_id, ref_text):
         send_telegram_message(
             chat_id,
             f"✅ <b>Letter Found!</b>\n\n"
-            f"{direction_emoji} <b>{letter.reference_no}</b>\n"
-            f"📄 {letter.subject}{contact}\n"
+            f"{direction_emoji} <b>{html.escape(letter.reference_no or '')}</b>\n"
+            f"📄 {html.escape(letter.subject or '')}{contact}\n"
             f"📅 {letter.date or 'No date'}{existing_info}\n\n"
             "📷 Now send me the <b>photo(s)</b> or <b>document(s)</b> to attach.\n\n"
             "Type /done when finished, or /cancel to cancel."
@@ -651,7 +652,7 @@ def _handle_attachment_upload(chat_id, message):
         send_telegram_message(
             chat_id,
             f"✅ Attachment <b>#{upload_count}</b> saved!\n"
-            f"📁 <i>{file_name}</i>\n"
+            f"📁 <i>{html.escape(file_name)}</i>\n"
             f"📊 Total attachments on this letter: {total_attachments}\n\n"
             "Send more files, or type /done to finish."
         )
@@ -898,9 +899,9 @@ def handle_telegram_webhook(update):
         
         return {'ok': True}
         
-    except Exception as e:
-        logger.error(f"Error handling Telegram webhook: {str(e)}")
-        return {'ok': False, 'error': str(e)}
+    except Exception:
+        logger.exception("Error handling Telegram webhook")
+        return {'ok': False}
 
 
 # ---------------------------------------------------------------------------
