@@ -614,6 +614,7 @@ class Notification(models.Model):
         ('comment_added', 'Comment Added'),
         ('letter_forwarded', 'Letter Forwarded'),
         ('letter_cc', 'Letter Copy (CC)'),
+        ('missing_attachment', 'Missing Attachment'),
     ]
     
     recipient = models.ForeignKey(
@@ -697,6 +698,24 @@ class SystemSetting(models.Model):
     ai_ocr_enabled = models.BooleanField(
         default=True,
         help_text='Enable or disable OCR auto-fill document scanning'
+    )
+    attachment_reminders_enabled = models.BooleanField(
+        default=True,
+        help_text='Send a daily reminder about letters that have no attachment'
+    )
+    attachment_reminder_hour = models.PositiveSmallIntegerField(
+        default=9,
+        help_text='Hour of the day (Addis Ababa time, 0-23) to send the reminder'
+    )
+    attachment_reminder_grace_days = models.PositiveSmallIntegerField(
+        default=1,
+        help_text='Days after a letter is registered before reminders start'
+    )
+    attachment_reminder_telegram = models.BooleanField(default=True, help_text='Send the reminder by Telegram')
+    attachment_reminder_sms = models.BooleanField(default=True, help_text='Send the reminder by SMS')
+    attachment_reminder_email = models.BooleanField(default=True, help_text='Send the reminder by email')
+    attachment_reminder_last_run = models.DateTimeField(
+        null=True, blank=True, help_text='When the daily reminder last ran'
     )
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(
