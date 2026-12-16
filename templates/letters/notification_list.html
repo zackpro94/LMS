@@ -82,19 +82,7 @@
                    class="notification-item d-flex gap-3 p-3 {% if not notification.is_read %}bg-light{% endif %}"
                    data-id="{{ notification.id }}">
                   <div class="notification-icon">
-                    {% if notification.notification_type == 'letter_assigned' %}
-                      <i class="bi bi-envelope text-primary"></i>
-                    {% elif notification.notification_type == 'status_changed' %}
-                      <i class="bi bi-arrow-repeat text-info"></i>
-                    {% elif notification.notification_type == 'action_added' %}
-                      <i class="bi bi-list-check text-success"></i>
-                    {% elif notification.notification_type == 'attachment_added' %}
-                      <i class="bi bi-paperclip text-warning"></i>
-                    {% elif notification.notification_type == 'overdue_warning' %}
-                      <i class="bi bi-exclamation-triangle text-danger"></i>
-                    {% else %}
-                      <i class="bi bi-bell text-secondary"></i>
-                    {% endif %}
+                    {% include 'letters/includes/notification_icon.html' %}
                   </div>
                   <div class="flex-grow-1">
                     <div class="fw-semibold">{{ notification.title }}</div>
@@ -123,19 +111,7 @@
                  class="notification-item d-flex gap-3 p-3 {% if not notification.is_read %}bg-light{% endif %}"
                  data-id="{{ notification.id }}">
                 <div class="notification-icon">
-                  {% if notification.notification_type == 'letter_assigned' %}
-                    <i class="bi bi-envelope text-primary"></i>
-                  {% elif notification.notification_type == 'status_changed' %}
-                    <i class="bi bi-arrow-repeat text-info"></i>
-                  {% elif notification.notification_type == 'action_added' %}
-                    <i class="bi bi-list-check text-success"></i>
-                  {% elif notification.notification_type == 'attachment_added' %}
-                    <i class="bi bi-paperclip text-warning"></i>
-                  {% elif notification.notification_type == 'overdue_warning' %}
-                    <i class="bi bi-exclamation-triangle text-danger"></i>
-                  {% else %}
-                    <i class="bi bi-bell text-secondary"></i>
-                  {% endif %}
+                  {% include 'letters/includes/notification_icon.html' %}
                 </div>
                 <div class="flex-grow-1">
                   <div class="fw-semibold">{{ notification.title }}</div>

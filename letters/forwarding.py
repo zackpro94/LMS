@@ -123,7 +123,7 @@ def notify_forward(forward_id):
 
     try:
         forward = LetterForward.objects.select_related(
-            'letter', 'forwarded_by', 'to_department', 'to_person',
+            'letter', 'forwarded_by', 'to_department', 'to_person', 'from_person',
         ).get(pk=forward_id)
     except LetterForward.DoesNotExist:
         return
@@ -181,3 +181,48 @@ def notify_forward(forward_id):
                 send_sms_notification(user, 'AE LMS', sms, full_url)
             except Exception as e:
                 logger.error(f'Forward SMS notification failed for {user.pk}: {e}')
+
+    _notify_previous_holder(forward, holders | cc_people, by, ref, path, full_url)
+
+
+def _notify_previous_holder(forward, already_notified, by, ref, path, full_url):
+    """
+    Tell the person who held the letter that someone else moved it away from
+    them (in-app, push and Telegram; no SMS). Skipped when they forwarded it
+    themselves, still hold it, or are already notified as a holder or CC.
+    """
+    from .push_utils import send_push_notification
+    from .telegram_utils import send_telegram_message
+
+    prev = forward.from_person
+    if (not forward.reassigned or not prev or not prev.is_active
+            or prev == forward.forwarded_by or prev == forward.to_person
+            or prev in already_notified):
+        return
+
+    letter = forward.letter
+    target = _describe(forward.to_department, forward.to_person) or 'another holder'
+    title = f'Letter {ref} was forwarded'
+    intro = f'{by} forwarded "{letter.subject}" from you to {target}.'
+    message = f'{intro}\nNote: {forward.note}\nYou can still view it.'
+
+    try:
+        Notification.objects.create(
+            recipient=prev, notification_type='letter_forwarded', title=title,
+            message=message, related_letter=letter,
+        )
+        send_push_notification(prev, title, message, path)
+    except Exception as e:
+        logger.error(f'Forward notice to previous holder {prev.pk} failed: {e}')
+
+    try:
+        profile = getattr(prev, 'profile', None)
+        if profile and profile.telegram_chat_id and profile.telegram_notifications:
+            send_telegram_message(
+                profile.telegram_chat_id,
+                f"↪️ <b>{html.escape(title)}</b>\n\n{html.escape(intro)}\n"
+                f"<b>Note:</b> {html.escape(forward.note)}\n\n"
+                f"<a href='{html.escape(full_url)}'>View Letter</a>",
+            )
+    except Exception as e:
+        logger.error(f'Forward Telegram notice to previous holder {prev.pk} failed: {e}')

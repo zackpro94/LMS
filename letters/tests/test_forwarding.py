@@ -231,3 +231,37 @@ class ForwardNotificationTests(ForwardingTestBase):
         text = tg.call_args.args[1]
         self.assertIn('Check &lt;b&gt;prices&lt;/b&gt; &amp; terms', text)
         self.assertIn('/letters/', text)
+
+    def test_previous_holder_told_when_someone_else_forwards(self, push, tg, sms):
+        with self.captureOnCommitCallbacks(execute=True):
+            forward_letter(self.letter, self.frontdesk, 'Finance handles this', to_department=self.fin)
+        notice = Notification.objects.get(recipient=self.hr_staff)
+        self.assertEqual(notice.notification_type, 'letter_forwarded')
+        self.assertEqual(notice.title, 'Letter IN/2026/0100 was forwarded')
+        self.assertIn('from you to Finance', notice.message)
+        self.assertIn('Finance handles this', notice.message)
+        self.assertNotIn('hr_staff', {c.args[0].username for c in sms.call_args_list})
+
+    def test_previous_holder_not_told_when_they_forward_or_only_cc(self, push, tg, sms):
+        self._forward(to_department=self.fin)  # holder forwards it themselves
+        with self.captureOnCommitCallbacks(execute=True):
+            forward_letter(self.letter, self.frontdesk, 'FYI', cc_users=[self.legal_staff])  # CC only
+        self.assertFalse(Notification.objects.filter(recipient=self.hr_staff).exists())
+
+    def test_previous_holder_cc_gets_single_notice(self, push, tg, sms):
+        with self.captureOnCommitCallbacks(execute=True):
+            forward_letter(self.letter, self.frontdesk, 'Move', to_person=self.fin_staff,
+                           cc_users=[self.hr_staff])
+        notices = Notification.objects.filter(recipient=self.hr_staff)
+        self.assertEqual([n.notification_type for n in notices], ['letter_cc'])
+
+    def test_forward_notifications_show_their_icons(self, push, tg, sms):
+        self._forward(to_person=self.fin_staff, cc_users=[self.legal_staff])
+        self.client.login(username='fin_staff', password='pass')
+        data = self.client.get(reverse('letters:notification_api')).json()
+        self.assertEqual(data['notifications'][0]['icon'], 'bi-forward-fill')
+        page = self.client.get(reverse('letters:notification_list'))
+        self.assertContains(page, 'bi-forward-fill')
+        self.client.login(username='legal_staff', password='pass')
+        data = self.client.get(reverse('letters:notification_api')).json()
+        self.assertEqual(data['notifications'][0]['icon'], 'bi-people')
