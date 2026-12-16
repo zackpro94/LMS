@@ -253,7 +253,7 @@ def generate_connection_code():
             return code
 
 
-def send_telegram_message(chat_id, message, parse_mode='HTML'):
+def send_telegram_message(chat_id, message, parse_mode='HTML', reply_markup=None):
     """
     Send a message via Telegram Bot API.
     
@@ -261,6 +261,7 @@ def send_telegram_message(chat_id, message, parse_mode='HTML'):
         chat_id (str): Telegram chat ID of the recipient
         message (str): Message content
         parse_mode (str): Parse mode for the message (HTML or Markdown)
+        reply_markup (dict): Optional keyboard to show with the message
     
     Returns:
         int/bool: Message ID if sent successfully (truthy), False otherwise
@@ -281,6 +282,8 @@ def send_telegram_message(chat_id, message, parse_mode='HTML'):
         'parse_mode': parse_mode,
         'disable_web_page_preview': True
     }
+    if reply_markup:
+        payload['reply_markup'] = reply_markup
     
     try:
         response = requests.post(url, json=payload, timeout=5)
@@ -392,6 +395,65 @@ def _download_telegram_file(file_id):
 
 
 # ---------------------------------------------------------------------------
+# Command buttons (reply keyboard)
+# The buttons shown under the message box change with the step the user is
+# on. Pressing one sends its label as text, which is mapped back to the
+# command below, so typed commands keep working too.
+# ---------------------------------------------------------------------------
+BTN_ATTACH = '📎 Attach files'
+BTN_DONE = '✅ Done'
+BTN_CANCEL = '❌ Cancel'
+BTN_CLEAR = '🧹 Clear chat'
+BTN_LOGOUT = '🚪 Log out'
+BTN_HELP = '❓ Help'
+BTN_SHARE_PHONE = '📱 Share my phone number'
+
+BUTTON_COMMANDS = {
+    BTN_ATTACH: '/attach',
+    BTN_DONE: '/done',
+    BTN_CANCEL: '/cancel',
+    BTN_CLEAR: '/clear',
+    BTN_LOGOUT: '/logout',
+    BTN_HELP: '/help',
+}
+
+
+def _keyboard(rows, persistent=False):
+    markup = {
+        'keyboard': [[{'text': label} if isinstance(label, str) else label for label in row] for row in rows],
+        'resize_keyboard': True,
+    }
+    if persistent:
+        markup['is_persistent'] = True
+    return markup
+
+
+def _keyboard_for(chat_id):
+    """Return the buttons that fit the chat's current step."""
+    session = _get_session(chat_id) or {}
+    state = session.get('state')
+
+    if state == STATE_AWAITING_PHONE:
+        return _keyboard([[{'text': BTN_SHARE_PHONE, 'request_contact': True}], [BTN_CANCEL]])
+    if state == STATE_AWAITING_OTP:
+        return _keyboard([[BTN_CANCEL]])
+    if state == STATE_AWAITING_REF:
+        return _keyboard([[BTN_CANCEL, BTN_LOGOUT]])
+    if state == STATE_AWAITING_ATTACHMENT:
+        return _keyboard([[BTN_DONE, BTN_CANCEL]])
+
+    # Main menu
+    if session.get('authenticated_user_id'):
+        return _keyboard([[BTN_ATTACH], [BTN_CLEAR, BTN_HELP, BTN_LOGOUT]], persistent=True)
+    return _keyboard([[BTN_ATTACH], [BTN_CLEAR, BTN_HELP]], persistent=True)
+
+
+def _bot_reply(chat_id, message):
+    """Reply in a bot conversation, showing the buttons for the current step."""
+    return send_telegram_message(chat_id, message, reply_markup=_keyboard_for(chat_id))
+
+
+# ---------------------------------------------------------------------------
 # /attach flow handlers
 # ---------------------------------------------------------------------------
 
@@ -405,7 +467,7 @@ def _handle_attach_command(chat_id):
             user = User.objects.get(id=user_id)
             display_name = html.escape(user.get_full_name() or user.username)
             _set_session(chat_id, state=STATE_AWAITING_REF, user_id=user.id, letter_id=None, upload_count=0)
-            send_telegram_message(
+            _bot_reply(
                 chat_id,
                 f"📎 <b>Letter Attachment Upload</b>\n"
                 f"👤 Authenticated as: <b>{display_name}</b>\n\n"
@@ -418,10 +480,11 @@ def _handle_attach_command(chat_id):
             pass
 
     _set_session(chat_id, state=STATE_AWAITING_PHONE, user=None, letter=None, upload_count=0)
-    send_telegram_message(
+    _bot_reply(
         chat_id,
         "📎 <b>Letter Attachment Upload</b>\n\n"
-        "📱 Please enter your registered phone number to verify your identity.\n"
+        "📱 Tap <b>Share my phone number</b> below, or type your registered phone number "
+        "to verify your identity.\n"
         "<i>(e.g. 0912345678 or 0712345678)</i>\n\n"
         "Type /cancel to cancel anytime."
     )
@@ -461,7 +524,7 @@ def _handle_phone_input(chat_id, phone_text):
     # Look up user by phone number
     profile = UserProfile.objects.filter(phone_number__in=list(candidates)).select_related('user').first()
     if not profile or not profile.user:
-        send_telegram_message(
+        _bot_reply(
             chat_id,
             "❌ No account found with this phone number.\n"
             "Make sure your phone number is registered in your LMS profile."
@@ -476,7 +539,7 @@ def _handle_phone_input(chat_id, phone_text):
     limit_msg = _sms_rate_limit_message(user, chat_id)
     if limit_msg:
         logger.warning(f"Telegram /attach OTP rate limit hit for user {user.id} from chat {chat_id}")
-        send_telegram_message(chat_id, limit_msg)
+        _bot_reply(chat_id, limit_msg)
         return
 
     # Generate and send OTP
@@ -486,19 +549,19 @@ def _handle_phone_input(chat_id, phone_text):
         
         if sms_sent:
             _set_session(chat_id, state=STATE_AWAITING_OTP, user_id=user.id, phone=sms_target)
-            send_telegram_message(
+            _bot_reply(
                 chat_id,
                 f"🔐 OTP sent via SMS to <b>{html.escape(raw)}</b>\n\n"
                 "Enter the 6-digit code:"
             )
         else:
-            send_telegram_message(
+            _bot_reply(
                 chat_id,
                 "❌ Failed to send OTP via SMS. Please try again later."
             )
     except Exception as e:
         logger.error(f"Error generating/sending OTP for Telegram attach: {e}")
-        send_telegram_message(
+        _bot_reply(
             chat_id,
             "❌ An error occurred sending the OTP. Please try again."
         )
@@ -510,12 +573,12 @@ def _handle_otp_input(chat_id, otp_text):
 
     session = _get_session(chat_id)
     if not session:
-        send_telegram_message(chat_id, "❌ Session expired. Please start again with /attach")
+        _bot_reply(chat_id, "❌ Session expired. Please start again with /attach")
         return
 
     user_id = session.get('user_id')
     if not user_id:
-        send_telegram_message(chat_id, "❌ Session error. Please start again with /attach")
+        _bot_reply(chat_id, "❌ Session error. Please start again with /attach")
         _clear_session(chat_id)
         return
 
@@ -530,11 +593,11 @@ def _handle_otp_input(chat_id, otp_text):
         ).order_by('-created_at').first()
 
         if not otp_record or not otp_record.is_valid:
-            send_telegram_message(
+            _clear_session(chat_id)
+            _bot_reply(
                 chat_id,
                 "❌ OTP has expired. Please start again with /attach"
             )
-            _clear_session(chat_id)
             return
 
         if otp_record.code != code_text:
@@ -544,13 +607,13 @@ def _handle_otp_input(chat_id, otp_text):
             if remaining <= 0:
                 otp_record.is_used = True
                 otp_record.save()
-                send_telegram_message(
+                _bot_reply(
                     chat_id,
                     "❌ Too many failed attempts. Please start again with /attach"
                 )
                 _clear_session(chat_id)
             else:
-                send_telegram_message(
+                _bot_reply(
                     chat_id,
                     f"❌ Incorrect code. {remaining} attempt(s) remaining.\n"
                     "Enter the 6-digit code:"
@@ -574,7 +637,7 @@ def _handle_otp_input(chat_id, otp_text):
             authenticated_user_id=user.id,
             upload_count=0
         )
-        send_telegram_message(
+        _bot_reply(
             chat_id,
             f"✅ Verified! Welcome, <b>{display_name}</b>.\n\n"
             "📎 Enter the letter <b>Reference Number</b>:\n"
@@ -583,7 +646,7 @@ def _handle_otp_input(chat_id, otp_text):
 
     except Exception as e:
         logger.error(f"Error verifying OTP in Telegram: {e}")
-        send_telegram_message(chat_id, "❌ An error occurred. Please try again with /attach")
+        _bot_reply(chat_id, "❌ An error occurred. Please try again with /attach")
         _clear_session(chat_id)
 
 
@@ -594,7 +657,7 @@ def _handle_ref_input(chat_id, ref_text):
 
     session = _get_session(chat_id)
     if not session:
-        send_telegram_message(chat_id, "❌ Session expired. Please start again with /attach")
+        _bot_reply(chat_id, "❌ Session expired. Please start again with /attach")
         return
 
     ref = ref_text.strip()
@@ -602,7 +665,7 @@ def _handle_ref_input(chat_id, ref_text):
     try:
         user = User.objects.filter(id=session.get('user_id')).first()
         if not user:
-            send_telegram_message(chat_id, "❌ Session error. Please start again with /attach")
+            _bot_reply(chat_id, "❌ Session error. Please start again with /attach")
             _clear_session(chat_id)
             return
 
@@ -615,7 +678,7 @@ def _handle_ref_input(chat_id, ref_text):
         # Same response whether the letter is missing or belongs to another
         # department, so the bot does not reveal which references exist.
         if not letter or not user_can_view_letter(user, letter):
-            send_telegram_message(
+            _bot_reply(
                 chat_id,
                 f"❌ No letter found with ref: <b>{html.escape(ref)}</b>\n\n"
                 "Please check the full reference number and try again, or type /cancel to cancel."
@@ -635,7 +698,7 @@ def _handle_ref_input(chat_id, ref_text):
         existing_info = f"\n📁 Existing attachments: {existing_count}" if existing_count > 0 else ""
 
         _set_session(chat_id, state=STATE_AWAITING_ATTACHMENT, letter_id=letter.id, upload_count=0)
-        send_telegram_message(
+        _bot_reply(
             chat_id,
             f"✅ <b>Letter Found!</b>\n\n"
             f"{direction_emoji} <b>{html.escape(letter.reference_no or '')}</b>\n"
@@ -647,7 +710,7 @@ def _handle_ref_input(chat_id, ref_text):
 
     except Exception as e:
         logger.error(f"Error looking up letter ref in Telegram: {e}")
-        send_telegram_message(chat_id, "❌ An error occurred. Please try again.")
+        _bot_reply(chat_id, "❌ An error occurred. Please try again.")
 
 
 def _handle_attachment_upload(chat_id, message):
@@ -656,14 +719,14 @@ def _handle_attachment_upload(chat_id, message):
 
     session = _get_session(chat_id)
     if not session:
-        send_telegram_message(chat_id, "❌ Session expired. Please start again with /attach")
+        _bot_reply(chat_id, "❌ Session expired. Please start again with /attach")
         return
 
     letter_id = session.get('letter_id')
     user_id = session.get('user_id')
 
     if not letter_id or not user_id:
-        send_telegram_message(chat_id, "❌ Session error. Please start again with /attach")
+        _bot_reply(chat_id, "❌ Session error. Please start again with /attach")
         _clear_session(chat_id)
         return
 
@@ -671,7 +734,7 @@ def _handle_attachment_upload(chat_id, message):
         letter = Letter.objects.get(id=letter_id)
         user = User.objects.get(id=user_id)
     except (Letter.DoesNotExist, User.DoesNotExist):
-        send_telegram_message(chat_id, "❌ Letter or user not found. Please start again with /attach")
+        _bot_reply(chat_id, "❌ Letter or user not found. Please start again with /attach")
         _clear_session(chat_id)
         return
 
@@ -695,13 +758,13 @@ def _handle_attachment_upload(chat_id, message):
         # Check file size (Telegram Bot API limit is 20MB for downloads)
         file_size = doc.get('file_size', 0)
         if file_size > 20 * 1024 * 1024:
-            send_telegram_message(
+            _bot_reply(
                 chat_id,
                 "❌ File is too large (max 20MB). Please send a smaller file."
             )
             return
     else:
-        send_telegram_message(
+        _bot_reply(
             chat_id,
             "❌ Please send a <b>photo</b> or <b>document</b>.\n"
             "Other message types are not supported."
@@ -711,7 +774,7 @@ def _handle_attachment_upload(chat_id, message):
     # Download from Telegram
     file_bytes, original_name = _download_telegram_file(file_id)
     if not file_bytes:
-        send_telegram_message(chat_id, "❌ Failed to download the file. Please try again.")
+        _bot_reply(chat_id, "❌ Failed to download the file. Please try again.")
         return
 
     # Save as Attachment
@@ -727,7 +790,7 @@ def _handle_attachment_upload(chat_id, message):
         upload_count = _increment_upload_count(chat_id)
 
         total_attachments = letter.attachments.count()
-        send_telegram_message(
+        _bot_reply(
             chat_id,
             f"✅ Attachment <b>#{upload_count}</b> saved!\n"
             f"📁 <i>{html.escape(file_name)}</i>\n"
@@ -746,7 +809,7 @@ def _handle_attachment_upload(chat_id, message):
 
     except Exception as e:
         logger.error(f"Error saving Telegram attachment: {e}")
-        send_telegram_message(chat_id, "❌ Failed to save the attachment. Please try again.")
+        _bot_reply(chat_id, "❌ Failed to save the attachment. Please try again.")
 
 
 def _handle_done_command(chat_id):
@@ -758,24 +821,25 @@ def _handle_done_command(chat_id):
     # Automatically clean up intermediate prompts and uploads from chat history
     _cleanup_tracked_messages(chat_id)
 
+    if auth_user_id:
+        _set_session(chat_id, state=None, letter_id=None, upload_count=0, authenticated_user_id=auth_user_id, tracked_message_ids=[])
+    else:
+        _clear_session(chat_id)
+
     if upload_count > 0:
-        send_telegram_message(
+        _bot_reply(
             chat_id,
             f"✅ <b>Done!</b> {upload_count} attachment(s) uploaded successfully.\n\n"
             "🧹 <i>Chat history has been automatically cleaned up.</i>\n\n"
             "Use /attach to upload more to another letter, or /logout to log out."
         )
     else:
-        send_telegram_message(
+        _bot_reply(
             chat_id,
             "ℹ️ No attachments were uploaded.\n\n"
             "🧹 <i>Chat history cleaned up.</i>\n\n"
             "Use /attach to start again."
         )
-    if auth_user_id:
-        _set_session(chat_id, state=None, letter_id=None, upload_count=0, authenticated_user_id=auth_user_id, tracked_message_ids=[])
-    else:
-        _clear_session(chat_id)
 
 
 def _handle_cancel_command(chat_id):
@@ -790,7 +854,7 @@ def _handle_cancel_command(chat_id):
         _set_session(chat_id, state=None, letter_id=None, upload_count=0, authenticated_user_id=auth_user_id, tracked_message_ids=[])
     else:
         _clear_session(chat_id)
-    send_telegram_message(
+    _bot_reply(
         chat_id,
         "❌ Operation cancelled.\n\n"
         "🧹 <i>Chat history cleaned up.</i>\n\n"
@@ -802,7 +866,7 @@ def _handle_logout_command(chat_id):
     """Log out, clean up chat, and completely clear session."""
     _cleanup_tracked_messages(chat_id)
     _clear_session(chat_id)
-    send_telegram_message(
+    _bot_reply(
         chat_id,
         "👋 You have been logged out.\n\n"
         "🧹 <i>Chat history cleaned up.</i>\n\n"
@@ -813,7 +877,7 @@ def _handle_logout_command(chat_id):
 def _handle_clear_command(chat_id):
     """Manually clear tracked chat messages."""
     _cleanup_tracked_messages(chat_id)
-    send_telegram_message(
+    _bot_reply(
         chat_id,
         "🧹 <i>Chat history cleared.</i>"
     )
@@ -846,6 +910,9 @@ def handle_telegram_webhook(update):
         if user_msg_id:
             _track_message(chat_id, user_msg_id)
 
+        # A pressed button sends its label; treat it as the command
+        text = BUTTON_COMMANDS.get(text, text)
+
         # ------------------------------------------------------------------
         # Global commands (always available)
         # ------------------------------------------------------------------
@@ -866,7 +933,7 @@ def handle_telegram_webhook(update):
             if session and session.get('state') == STATE_AWAITING_ATTACHMENT:
                 _handle_done_command(chat_id)
             else:
-                send_telegram_message(chat_id, "ℹ️ Nothing to finish. Use /attach to start uploading.")
+                _bot_reply(chat_id, "ℹ️ Nothing to finish. Use /attach to start uploading.")
             return {'ok': True}
 
         # ------------------------------------------------------------------
@@ -882,6 +949,20 @@ def handle_telegram_webhook(update):
         session = _get_session(chat_id)
         if session:
             state = session.get('state')
+
+            if state == STATE_AWAITING_PHONE and message.get('contact'):
+                contact = message['contact']
+                sender_id = (message.get('from') or {}).get('id')
+                # Only accept the user's own number, not a forwarded contact card
+                if contact.get('user_id') and contact.get('user_id') == sender_id:
+                    _handle_phone_input(chat_id, contact.get('phone_number', ''))
+                else:
+                    _bot_reply(
+                        chat_id,
+                        "❌ Please share <b>your own</b> phone number using the button below, "
+                        "or type it in."
+                    )
+                return {'ok': True}
 
             if state == STATE_AWAITING_PHONE and text:
                 _handle_phone_input(chat_id, text)
@@ -901,7 +982,7 @@ def handle_telegram_webhook(update):
                     _handle_attachment_upload(chat_id, message)
                     return {'ok': True}
                 elif text:
-                    send_telegram_message(
+                    _bot_reply(
                         chat_id,
                         "📷 Please send a <b>photo</b> or <b>document</b>.\n"
                         "Type /done to finish, or /cancel to cancel."
@@ -937,16 +1018,16 @@ def handle_telegram_webhook(update):
                     
                     # Send confirmation message
                     welcome_msg = "✅ Connected! You'll now receive LMS notifications here."
-                    send_telegram_message(chat_id, welcome_msg)
+                    _bot_reply(chat_id, welcome_msg)
                     
                     logger.info(f"Telegram account {chat_id} connected to user {link_token.user.username}")
                 else:
                     error_msg = "❌ This link has expired or is invalid. Please generate a new one from the LMS and try again."
-                    send_telegram_message(chat_id, error_msg)
+                    _bot_reply(chat_id, error_msg)
                     
             except TelegramLinkToken.DoesNotExist:
                 error_msg = "❌ This link has expired or is invalid. Please generate a new one from the LMS and try again."
-                send_telegram_message(chat_id, error_msg)
+                _bot_reply(chat_id, error_msg)
         
         # Handle /start command without token
         elif text == '/start':
@@ -959,7 +1040,7 @@ def handle_telegram_webhook(update):
                 "📎 Use /attach to upload attachments to a letter\n\n"
                 "Your account will be linked instantly!"
             )
-            send_telegram_message(chat_id, help_msg)
+            _bot_reply(chat_id, help_msg)
         
         # Handle /help command
         elif text == '/help':
@@ -971,9 +1052,10 @@ def handle_telegram_webhook(update):
                 "/cancel - Cancel current operation\n"
                 "/clear - Clear chat history\n"
                 "/logout - Log out from active upload session\n"
-                "/help - Show this help message"
+                "/help - Show this help message\n\n"
+                "💡 You can also use the buttons below the message box."
             )
-            send_telegram_message(chat_id, help_msg)
+            _bot_reply(chat_id, help_msg)
         
         return {'ok': True}
         
