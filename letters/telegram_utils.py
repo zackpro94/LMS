@@ -407,7 +407,7 @@ def _handle_attach_command(chat_id):
             _set_session(chat_id, state=STATE_AWAITING_REF, user_id=user.id, letter_id=None, upload_count=0)
             send_telegram_message(
                 chat_id,
-                f"📎 <b>Archive Attachment Upload</b>\n"
+                f"📎 <b>Letter Attachment Upload</b>\n"
                 f"👤 Authenticated as: <b>{display_name}</b>\n\n"
                 "Please enter the letter <b>Reference Number</b>:\n"
                 "<i>(e.g. AE/HR/0012/24)</i>\n\n"
@@ -420,7 +420,7 @@ def _handle_attach_command(chat_id):
     _set_session(chat_id, state=STATE_AWAITING_PHONE, user=None, letter=None, upload_count=0)
     send_telegram_message(
         chat_id,
-        "📎 <b>Archive Attachment Upload</b>\n\n"
+        "📎 <b>Letter Attachment Upload</b>\n\n"
         "📱 Please enter your registered phone number to verify your identity.\n"
         "<i>(e.g. 0912345678 or 0712345678)</i>\n\n"
         "Type /cancel to cancel anytime."
@@ -608,17 +608,16 @@ def _handle_ref_input(chat_id, ref_text):
 
         # Exact (case-insensitive) match only: a partial match could silently
         # attach files to the wrong letter.
-        letter = Letter.objects.filter(
-            reference_no__iexact=ref,
-            is_old_archive=True
-        ).first()
+        # Covers both new letters and old paper-archive letters
+        # (reference numbers are unique across all letters).
+        letter = Letter.objects.filter(reference_no__iexact=ref).first()
 
         # Same response whether the letter is missing or belongs to another
         # department, so the bot does not reveal which references exist.
         if not letter or not user_can_view_letter(user, letter):
             send_telegram_message(
                 chat_id,
-                f"❌ No old archive letter found with ref: <b>{html.escape(ref)}</b>\n\n"
+                f"❌ No letter found with ref: <b>{html.escape(ref)}</b>\n\n"
                 "Please check the full reference number and try again, or type /cancel to cancel."
             )
             return
@@ -631,6 +630,7 @@ def _handle_ref_input(chat_id, ref_text):
         elif letter.direction == 'OUTGOING' and letter.recipient:
             contact = f"\n👤 To: {html.escape(str(letter.recipient))}"
 
+        archive_info = "\n🗄️ Old paper archive" if letter.is_old_archive else ""
         existing_count = letter.attachments.count()
         existing_info = f"\n📁 Existing attachments: {existing_count}" if existing_count > 0 else ""
 
@@ -640,7 +640,7 @@ def _handle_ref_input(chat_id, ref_text):
             f"✅ <b>Letter Found!</b>\n\n"
             f"{direction_emoji} <b>{html.escape(letter.reference_no or '')}</b>\n"
             f"📄 {html.escape(letter.subject or '')}{contact}\n"
-            f"📅 {letter.date or 'No date'}{existing_info}\n\n"
+            f"📅 {letter.date or 'No date'}{archive_info}{existing_info}\n\n"
             "📷 Now send me the <b>photo(s)</b> or <b>document(s)</b> to attach.\n\n"
             "Type /done when finished, or /cancel to cancel."
         )
@@ -956,7 +956,7 @@ def handle_telegram_webhook(update):
                 "1. Go to your profile on the LMS website\n"
                 "2. Click 'Connect with Telegram'\n"
                 "3. This will open this chat automatically\n\n"
-                "📎 Use /attach to upload archive letter attachments\n\n"
+                "📎 Use /attach to upload attachments to a letter\n\n"
                 "Your account will be linked instantly!"
             )
             send_telegram_message(chat_id, help_msg)
@@ -966,7 +966,7 @@ def handle_telegram_webhook(update):
             help_msg = (
                 "📚 <b>Available commands:</b>\n\n"
                 "/start - Get started with AE LMS Bot\n"
-                "/attach - Upload attachments to old archive letters\n"
+                "/attach - Upload attachments to a letter (new or old archive)\n"
                 "/done - Finish upload session\n"
                 "/cancel - Cancel current operation\n"
                 "/clear - Clear chat history\n"

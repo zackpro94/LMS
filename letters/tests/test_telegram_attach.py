@@ -391,3 +391,49 @@ class TelegramOTPRateLimitTests(TestCase):
         self._request_code()
         self.assertEqual(mock_sms.call_count, SMS_MAX_PER_CHAT_PER_HOUR)
         self.assertIn('this chat', mock_tg.call_args[0][1])
+
+
+class TelegramAttachNewLetterTests(TestCase):
+    """/attach works for regular letters, not only old archive letters."""
+
+    def setUp(self):
+        from letters.telegram_utils import _set_session
+        self.chat_id = '888222'
+        self.user = User.objects.create_user(username='newletteruser', password='Password123!')
+        self.letter = Letter.objects.create(
+            subject='New supplier contract',
+            direction=Letter.INCOMING,
+            date=timezone.now().date(),
+            sender='Supplier PLC',
+            reference_no='IN/2026/0510',
+            is_old_archive=False,
+            created_by=self.user,
+        )
+        _set_session(self.chat_id, state=STATE_AWAITING_REF, user_id=self.user.id,
+                     authenticated_user_id=self.user.id)
+
+    def tearDown(self):
+        _clear_session(self.chat_id)
+
+    @patch('letters.telegram_utils.send_telegram_message')
+    def test_attach_to_new_letter(self, mock_tg):
+        handle_telegram_webhook({'message': {'chat': {'id': int(self.chat_id)}, 'text': 'IN/2026/0510'}})
+        session = _get_session(self.chat_id)
+        self.assertEqual(session.get('state'), STATE_AWAITING_ATTACHMENT)
+        self.assertEqual(session.get('letter_id'), self.letter.id)
+        self.assertNotIn('Old paper archive', mock_tg.call_args[0][1])
+
+        with patch('letters.telegram_utils._download_telegram_file', return_value=(b'%PDF-1.4 data', 'scan.pdf')):
+            handle_telegram_webhook({'message': {
+                'chat': {'id': int(self.chat_id)},
+                'document': {'file_id': 'doc1', 'file_name': 'scan.pdf', 'file_size': 100},
+            }})
+        att = Attachment.objects.get(letter=self.letter)
+        self.assertEqual(att.uploaded_by, self.user)
+
+    @patch('letters.telegram_utils.send_telegram_message')
+    def test_archive_letter_is_labelled(self, mock_tg):
+        self.letter.is_old_archive = True
+        self.letter.save()
+        handle_telegram_webhook({'message': {'chat': {'id': int(self.chat_id)}, 'text': 'IN/2026/0510'}})
+        self.assertIn('Old paper archive', mock_tg.call_args[0][1])
