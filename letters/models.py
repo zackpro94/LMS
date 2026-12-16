@@ -614,6 +614,7 @@ class Notification(models.Model):
         ('comment_added', 'Comment Added'),
         ('letter_forwarded', 'Letter Forwarded'),
         ('letter_cc', 'Letter Copy (CC)'),
+        ('missing_attachment', 'Missing Attachment'),
     ]
     
     recipient = models.ForeignKey(

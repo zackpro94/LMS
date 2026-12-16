@@ -48,5 +48,16 @@ else
   echo "Auto-backup disabled (set R2 credentials or AUTO_BACKUP_ENABLED=true to enable)"
 fi
 
+# ---------------------------------------------------------------------------
+# Daily reminder about letters without attachments (09:00 Addis Ababa time).
+# Set ATTACHMENT_REMINDERS_ENABLED=false to turn it off.
+# ---------------------------------------------------------------------------
+if [ "$ATTACHMENT_REMINDERS_ENABLED" != "false" ] && [ "$ATTACHMENT_REMINDERS_ENABLED" != "False" ] && [ "$ATTACHMENT_REMINDERS_ENABLED" != "0" ]; then
+  echo "Starting attachment reminder daemon (daily at ${ATTACHMENT_REMINDER_HOUR:-9}:00)..."
+  python -u manage.py send_attachment_reminders --daemon --hour "${ATTACHMENT_REMINDER_HOUR:-9}" 2>&1 &
+else
+  echo "Attachment reminders disabled (ATTACHMENT_REMINDERS_ENABLED=false)"
+fi
+
 echo "Starting daphne (ASGI server for WebSocket support)..."
 exec daphne -b 0.0.0.0 -p $PORT lms_project.asgi:application
