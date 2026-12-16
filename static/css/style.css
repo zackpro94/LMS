@@ -2147,3 +2147,177 @@ body.sidebar-open {
 
 
 
+
+/* ---------------------------------------------------------------------------
+   Attachment thumbnails
+   --------------------------------------------------------------------------- */
+.attachment-thumb {
+  position: relative;
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #eef2ff;
+  cursor: zoom-in;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+.attachment-thumb:hover,
+.attachment-thumb:focus-visible {
+  transform: scale(1.05);
+  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.25);
+}
+.attachment-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.attachment-thumb > i {
+  display: none;
+  font-size: 1.4rem;
+  color: #6366f1;
+}
+.attachment-thumb--broken img { display: none; }
+.attachment-thumb--broken > i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------------------------------------------------------------------------
+   Image viewer (attachment preview)
+   --------------------------------------------------------------------------- */
+.image-viewer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #1e1e24;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.image-viewer__stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: zoom-in;
+}
+.image-viewer--zoomed .image-viewer__stage { cursor: grab; }
+.image-viewer--zoomed.image-viewer--dragging .image-viewer__stage { cursor: grabbing; }
+.image-viewer__img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+  max-height: none;
+  transform-origin: center center;
+  transition: transform 0.18s ease-out;
+  will-change: transform;
+  box-shadow: 0 6px 30px rgba(0, 0, 0, 0.45);
+  background: #fff;
+}
+.image-viewer--dragging .image-viewer__img { transition: none; }
+.image-viewer__status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+.image-viewer__status.d-none { display: none !important; }
+
+.image-viewer__toolbar {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: rgba(15, 15, 20, 0.78);
+  backdrop-filter: blur(6px);
+  color: #fff;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  max-width: calc(100% - 24px);
+  overflow-x: auto;
+}
+.image-viewer__toolbar button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  flex-shrink: 0;
+}
+.image-viewer__toolbar button:hover,
+.image-viewer__toolbar button:focus-visible { background: rgba(255, 255, 255, 0.16); outline: none; }
+.image-viewer__text { font-size: 0.8rem; font-weight: 600; }
+.image-viewer__zoom {
+  min-width: 48px;
+  text-align: center;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.image-viewer__sep {
+  width: 1px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.2);
+  margin: 0 4px;
+  flex-shrink: 0;
+}
+.image-viewer__counter {
+  font-size: 0.8rem;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.image-viewer__counter:empty { display: none; }
+
+.image-viewer__nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(15, 15, 20, 0.6);
+  color: #fff;
+  font-size: 1.3rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s;
+}
+.image-viewer__nav:hover { background: rgba(15, 15, 20, 0.85); }
+.image-viewer__nav--prev { left: 12px; }
+.image-viewer__nav--next { right: 12px; }
+.image-viewer--single .image-viewer__nav { display: none; }
+
+.image-viewer--fullscreen { background: #000; }
+
+/* Browsers without element full screen (e.g. iPhone Safari) */
+.image-viewer--no-fullscreen [data-iv="fullscreen"] { display: none; }
+
+@media (max-width: 576px) {
+  .image-viewer__nav { width: 36px; height: 36px; font-size: 1.1rem; }
+  .image-viewer__toolbar { bottom: 10px; padding: 3px 4px; gap: 0; }
+  .image-viewer__toolbar button { width: 34px; height: 34px; }
+  /* Phones: pinch and double-tap cover these, so keep the toolbar to one row */
+  .image-viewer__toolbar [data-iv="actual"],
+  .image-viewer__toolbar [data-iv="rotate-left"],
+  .image-viewer__sep { display: none; }
+  .image-viewer__zoom { min-width: 40px; }
+}

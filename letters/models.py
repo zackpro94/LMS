@@ -392,6 +392,13 @@ class Attachment(models.Model):
         import os
         return os.path.basename(self.file.name)
 
+    IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp')
+
+    @property
+    def is_image(self):
+        """True if the file is an image the browser can show (used for thumbnails/viewer)."""
+        return self.file.name.lower().endswith(self.IMAGE_EXTENSIONS)
+
     def save(self, *args, **kwargs):
         # Generate short code if not exists
         if not self.short_code:
