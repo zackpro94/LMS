@@ -49,14 +49,15 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Daily reminder about letters without attachments (09:00 Addis Ababa time).
-# Set ATTACHMENT_REMINDERS_ENABLED=false to turn it off.
+# Daily reminder about letters without attachments. On/off, hour, waiting
+# days and channels are set on the admin dashboard (System Settings).
+# ATTACHMENT_REMINDERS_ENABLED=false stops the background job entirely.
 # ---------------------------------------------------------------------------
 if [ "$ATTACHMENT_REMINDERS_ENABLED" != "false" ] && [ "$ATTACHMENT_REMINDERS_ENABLED" != "False" ] && [ "$ATTACHMENT_REMINDERS_ENABLED" != "0" ]; then
-  echo "Starting attachment reminder daemon (daily at ${ATTACHMENT_REMINDER_HOUR:-9}:00)..."
-  python -u manage.py send_attachment_reminders --daemon --hour "${ATTACHMENT_REMINDER_HOUR:-9}" 2>&1 &
+  echo "Starting attachment reminder daemon..."
+  python -u manage.py send_attachment_reminders --daemon 2>&1 &
 else
-  echo "Attachment reminders disabled (ATTACHMENT_REMINDERS_ENABLED=false)"
+  echo "Attachment reminder daemon disabled (ATTACHMENT_REMINDERS_ENABLED=false)"
 fi
 
 echo "Starting daphne (ASGI server for WebSocket support)..."

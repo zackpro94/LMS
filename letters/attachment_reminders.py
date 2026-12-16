@@ -15,7 +15,7 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Letter, Notification
+from .models import Letter, Notification, SystemSetting
 
 logger = logging.getLogger(__name__)
 
@@ -32,17 +32,20 @@ def _start_of_day(day):
     return timezone.make_aware(datetime.datetime.combine(day, datetime.time.min))
 
 
-def letters_missing_attachments(today=None):
+def letters_missing_attachments(today=None, grace_days=None):
     """
-    Letters with no attachment, registered before today (so a letter gets the
-    rest of its first day to be scanned). Old paper archive records and
-    archived letters are left out.
+    Letters with no attachment, registered at least `grace_days` days ago
+    (default from System Settings; 1 = registered before today, so a letter
+    gets the rest of its first day to be scanned). Old paper archive records
+    and archived letters are left out.
     """
     today = today or timezone.localdate()
+    if grace_days is None:
+        grace_days = SystemSetting.get_settings().attachment_reminder_grace_days
+    cutoff = _start_of_day(today - datetime.timedelta(days=max(grace_days, 1) - 1))
     return (
         Letter.objects
-        .filter(attachments__isnull=True, is_old_archive=False,
-                created_at__lt=_start_of_day(today))
+        .filter(attachments__isnull=True, is_old_archive=False, created_at__lt=cutoff)
         .exclude(status__in=SKIPPED_STATUSES)
         .select_related('created_by')
         .order_by('created_at')
@@ -178,9 +181,17 @@ def send_missing_attachment_reminders(today=None, log=None):
     today = today or timezone.localdate()
     log = log or logger.info
     counts = {'users': 0, 'letters': 0, 'telegram': 0, 'sms': 0, 'email': 0}
+    config = SystemSetting.get_settings()
+    channels = [
+        (name, send) for name, send, on in (
+            ('telegram', lambda u, ls: _send_telegram(u, ls, today), config.attachment_reminder_telegram),
+            ('sms', lambda u, ls: _send_sms(u, ls), config.attachment_reminder_sms),
+            ('email', lambda u, ls: _send_email(u, ls, today), config.attachment_reminder_email),
+        ) if on
+    ]
 
     by_user = {}
-    for letter in letters_missing_attachments(today):
+    for letter in letters_missing_attachments(today, config.attachment_reminder_grace_days):
         by_user.setdefault(letter.created_by_id, []).append(letter)
 
     already = set(Notification.objects.filter(
@@ -200,15 +211,31 @@ def send_missing_attachment_reminders(today=None, log=None):
             continue
         counts['users'] += 1
         counts['letters'] += len(letters)
-        for channel, send in (
-            ('telegram', lambda: _send_telegram(user, letters, today)),
-            ('sms', lambda: _send_sms(user, letters)),
-            ('email', lambda: _send_email(user, letters, today)),
-        ):
+        for channel, send in channels:
             try:
-                if send():
+                if send(user, letters):
                     counts[channel] += 1
             except Exception as e:
                 logger.error(f'Attachment reminder {channel} failed for {user.pk}: {e}')
         log(f'Attachment reminder sent to {user.username}: {len(letters)} letter(s)')
+    SystemSetting.objects.filter(pk=config.pk).update(attachment_reminder_last_run=timezone.now())
     return counts
+
+
+def reminder_due(now=None):
+    """True when the daily reminder is switched on, its hour has come today and it has not run today."""
+    now = timezone.localtime(now)
+    config = SystemSetting.get_settings()
+    if not config.attachment_reminders_enabled or now.hour < config.attachment_reminder_hour:
+        return False
+    last = config.attachment_reminder_last_run
+    return last is None or timezone.localtime(last).date() < now.date()
+
+
+def reminder_preview():
+    """Counts for the admin dashboard: letters waiting and people who would be reminded."""
+    letters = letters_missing_attachments()
+    return {
+        'letters': letters.count(),
+        'users': letters.filter(created_by__is_active=True).values('created_by').distinct().count(),
+    }

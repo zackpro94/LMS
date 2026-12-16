@@ -10,9 +10,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from letters.attachment_reminders import (
-    letters_missing_attachments, send_missing_attachment_reminders,
+    letters_missing_attachments, reminder_due, send_missing_attachment_reminders,
 )
-from letters.models import Attachment, Letter, Notification, UserProfile
+from letters.models import Attachment, Letter, Notification, SystemSetting, UserProfile
 
 
 def _letter(user, ref, days_ago=2, **kwargs):
@@ -25,11 +25,7 @@ def _letter(user, ref, days_ago=2, **kwargs):
     return letter
 
 
-@override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
-@patch('letters.sms_utils.send_sms', return_value=True)
-@patch('letters.telegram_utils.send_telegram_message', return_value=True)
-@patch('letters.push_utils.send_push_notification')
-class AttachmentReminderTests(TestCase):
+class ReminderTestBase(TestCase):
     def setUp(self):
         self.hana = User.objects.create_user('hana', 'hana@example.com', 'pass', first_name='Hana')
         profile, _ = UserProfile.objects.get_or_create(user=self.hana)
@@ -40,6 +36,13 @@ class AttachmentReminderTests(TestCase):
         profile.email_notifications = True
         profile.save()
         self.abel = User.objects.create_user('abel', '', 'pass')
+
+
+@override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+@patch('letters.sms_utils.send_sms', return_value=True)
+@patch('letters.telegram_utils.send_telegram_message', return_value=True)
+@patch('letters.push_utils.send_push_notification')
+class AttachmentReminderTests(ReminderTestBase):
 
     def test_selects_only_letters_without_attachments(self, push, tg, sms):
         missing = _letter(self.hana, 'IN/1')
@@ -120,3 +123,79 @@ class AttachmentReminderTests(TestCase):
         data = self.client.get(reverse('letters:notification_api')).json()
         self.assertEqual(data['notifications'][0]['icon'], 'bi-file-earmark-x')
         self.assertEqual(data['notifications'][0]['title'], 'Attachment missing: IN/1')
+
+
+@override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+@patch('letters.sms_utils.send_sms', return_value=True)
+@patch('letters.telegram_utils.send_telegram_message', return_value=True)
+@patch('letters.push_utils.send_push_notification')
+class AttachmentReminderSettingsTests(ReminderTestBase):
+    """Admin dashboard settings drive the reminder."""
+
+    def test_admin_channel_switches(self, push, tg, sms):
+        SystemSetting.objects.update_or_create(pk=1, defaults={
+            'attachment_reminder_telegram': False, 'attachment_reminder_sms': False,
+            'attachment_reminder_email': False})
+        _letter(self.hana, 'IN/1')
+        counts = send_missing_attachment_reminders()
+        self.assertEqual(counts['users'], 1)  # in-app always on
+        tg.assert_not_called()
+        sms.assert_not_called()
+        self.assertEqual(mail.outbox, [])
+
+    def test_grace_days(self, push, tg, sms):
+        _letter(self.hana, 'IN/1', days_ago=1)
+        _letter(self.hana, 'IN/2', days_ago=3)
+        self.assertEqual(letters_missing_attachments(grace_days=1).count(), 2)
+        self.assertEqual([l.reference_no for l in letters_missing_attachments(grace_days=3)], ['IN/2'])
+
+    def test_reminder_due(self, push, tg, sms):
+        setting = SystemSetting.get_settings()
+        setting.attachment_reminder_hour = 9
+        setting.save()
+        morning = timezone.make_aware(datetime.datetime.combine(timezone.localdate(), datetime.time(8, 59)))
+        self.assertFalse(reminder_due(morning))
+        self.assertTrue(reminder_due(morning + datetime.timedelta(minutes=1)))
+        send_missing_attachment_reminders()  # records last run
+        self.assertFalse(reminder_due(morning + datetime.timedelta(hours=2)))
+        self.assertTrue(reminder_due(morning + datetime.timedelta(days=1, minutes=1)))
+        setting.refresh_from_db()
+        setting.attachment_reminders_enabled = False
+        setting.save()
+        self.assertFalse(reminder_due(morning + datetime.timedelta(days=1, minutes=1)))
+
+    def test_dashboard_card_save_and_send_now(self, push, tg, sms):
+        admin = User.objects.create_superuser('boss', 'boss@example.com', 'pass')
+        _letter(self.hana, 'IN/1')
+        self.client.login(username='boss', password='pass')
+
+        page = self.client.get(reverse('letters:admin_dashboard'))
+        self.assertContains(page, 'Attachment Reminders')
+        self.assertEqual(page.context['reminder_preview'], {'letters': 1, 'users': 1})
+
+        resp = self.client.post(reverse('letters:admin_attachment_reminders'), {
+            'attachment_reminders_enabled': 'on', 'attachment_reminder_hour': '14',
+            'attachment_reminder_grace_days': '2', 'attachment_reminder_telegram': 'on'})
+        self.assertRedirects(resp, reverse('letters:admin_dashboard') + '#attachment-reminders',
+                             fetch_redirect_response=False)
+        setting = SystemSetting.get_settings()
+        self.assertEqual((setting.attachment_reminder_hour, setting.attachment_reminder_grace_days), (14, 2))
+        self.assertTrue(setting.attachment_reminder_telegram)
+        self.assertFalse(setting.attachment_reminder_sms)
+        self.assertEqual(setting.updated_by, admin)
+
+        bad = self.client.post(reverse('letters:admin_attachment_reminders'), {
+            'attachment_reminder_hour': '9', 'attachment_reminder_grace_days': '0'})
+        self.assertEqual(bad.status_code, 200)
+        self.assertContains(bad, 'greater than or equal to 1')
+
+        self.client.post(reverse('letters:admin_send_attachment_reminders'))
+        self.assertTrue(Notification.objects.filter(recipient=self.hana,
+                                                    notification_type='missing_attachment').exists())
+        sms.assert_not_called()  # SMS switched off above
+
+    def test_staff_cannot_change_settings(self, push, tg, sms):
+        self.client.login(username='abel', password='pass')
+        resp = self.client.post(reverse('letters:admin_send_attachment_reminders'))
+        self.assertIn(resp.status_code, (302, 403))
+        self.assertFalse(Notification.objects.exists())

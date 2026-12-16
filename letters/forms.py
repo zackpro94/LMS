@@ -6,7 +6,7 @@ from django.contrib.auth.forms import PasswordChangeForm as DjangoPasswordChange
 from crispy_forms.helper import FormHelper
 from crispy_forms.layout import Layout, Row, Column, Field, Submit, Div, HTML
 from .models import (
-    Letter, ActionLog, Attachment, Department, Category, UserProfile,
+    Letter, ActionLog, Attachment, Department, Category, UserProfile, SystemSetting,
 )
 
 
@@ -1084,3 +1084,35 @@ class ForwardLetterForm(forms.Form):
                     'Choose someone else, or use CC to send a copy.'
                 )
         return cleaned
+
+
+class AttachmentReminderSettingsForm(forms.ModelForm):
+    """Admin dashboard settings for the daily missing-attachment reminder."""
+    attachment_reminder_hour = forms.TypedChoiceField(
+        label='Send at', coerce=int,
+        choices=[(h, f'{h:02d}:00') for h in range(24)],
+        widget=forms.Select(attrs={'class': 'form-select form-select-sm'}),
+    )
+    attachment_reminder_grace_days = forms.IntegerField(
+        label='Start after (days)', min_value=1, max_value=30,
+        widget=forms.NumberInput(attrs={'class': 'form-control form-control-sm', 'min': 1, 'max': 30}),
+    )
+
+    class Meta:
+        model = SystemSetting
+        fields = [
+            'attachment_reminders_enabled', 'attachment_reminder_hour',
+            'attachment_reminder_grace_days', 'attachment_reminder_telegram',
+            'attachment_reminder_sms', 'attachment_reminder_email',
+        ]
+        labels = {
+            'attachment_reminders_enabled': 'Send daily reminders',
+            'attachment_reminder_telegram': 'Telegram',
+            'attachment_reminder_sms': 'SMS',
+            'attachment_reminder_email': 'Email',
+        }
+        widgets = {
+            name: forms.CheckboxInput(attrs={'class': 'form-check-input', 'role': 'switch'})
+            for name in ('attachment_reminders_enabled', 'attachment_reminder_telegram',
+                         'attachment_reminder_sms', 'attachment_reminder_email')
+        }

@@ -33,12 +33,13 @@ from .forms import (
     ActionLogForm, AttachmentForm, LetterForm, DepartmentForm, CategoryForm, StaffForm,
     IncomingLetterForm, OutgoingLetterForm, UserProfileForm, UserPreferencesForm, CustomPasswordChangeForm,
     OldArchiveIncomingForm, OldArchiveOutgoingForm, OldArchiveExcelImportForm,
-    ForwardLetterForm,
+    ForwardLetterForm, AttachmentReminderSettingsForm,
 )
 from .models import (
     ActionLog, Attachment, AttachmentView, Department, Letter, Category, SavedSearch,
     UserProfile, Notification, PushSubscription, SystemSetting, CustomSMSLog,
 )
+from .attachment_reminders import reminder_preview, send_missing_attachment_reminders
 from django.core.files.base import ContentFile
 from .permissions import (
     user_can_close, user_can_view_all_letters, user_can_view_letter, user_can_view_attachment_logs,
@@ -1625,7 +1626,43 @@ class AdminDashboardView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, Temp
         ctx['recent_staff'] = User.objects.order_by('-date_joined')[:5]
         ctx['recent_letters'] = Letter.objects.order_by('-created_at')[:5]
         ctx['system_setting'] = SystemSetting.get_settings()
+        ctx['reminder_form'] = kwargs.get('reminder_form') or AttachmentReminderSettingsForm(
+            instance=ctx['system_setting'])
+        ctx['reminder_preview'] = reminder_preview()
         return ctx
+
+
+class AdminAttachmentReminderSettingsView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
+    """Save the daily missing-attachment reminder settings."""
+    def post(self, request, *args, **kwargs):
+        setting = SystemSetting.get_settings()
+        form = AttachmentReminderSettingsForm(request.POST, instance=setting)
+        if form.is_valid():
+            setting = form.save(commit=False)
+            setting.updated_by = request.user
+            setting.save()
+            messages.success(request, 'Attachment reminder settings saved.')
+            return redirect(reverse('letters:admin_dashboard') + '#attachment-reminders')
+        messages.error(request, 'Please correct the attachment reminder settings.')
+        view = AdminDashboardView()
+        view.setup(request)
+        return render(request, view.template_name, view.get_context_data(reminder_form=form))
+
+
+class AdminSendAttachmentRemindersView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
+    """Send today's missing-attachment reminders now (people already reminded today are skipped)."""
+    def post(self, request, *args, **kwargs):
+        counts = send_missing_attachment_reminders()
+        if counts['users']:
+            messages.success(
+                request,
+                f"Reminders sent to {counts['users']} user(s) about {counts['letters']} letter(s) "
+                f"(Telegram {counts['telegram']}, SMS {counts['sms']}, email {counts['email']}).",
+            )
+        else:
+            messages.info(request, 'Nobody to remind: no letters are missing attachments, '
+                                   'or everyone has already been reminded today.')
+        return redirect(reverse('letters:admin_dashboard') + '#attachment-reminders')
 
 
 class AdminToggleAISettingView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):

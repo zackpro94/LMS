@@ -1,43 +1,42 @@
 """Send the daily reminder about letters that have no attachment."""
-import datetime
 import time
 
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections
-from django.utils import timezone
 
-from letters.attachment_reminders import send_missing_attachment_reminders
+from letters.attachment_reminders import reminder_due, send_missing_attachment_reminders
+
+CHECK_EVERY_SECONDS = 300
 
 
 class Command(BaseCommand):
-    help = 'Remind users about letters they registered without an attachment (once a day).'
+    help = (
+        'Remind users about letters they registered without an attachment. '
+        'On/off, hour, waiting days and channels come from System Settings on the admin dashboard.'
+    )
 
     def add_arguments(self, parser):
         parser.add_argument('--daemon', action='store_true',
-                            help='Keep running and send the reminders every day at --hour.')
-        parser.add_argument('--hour', type=int, default=9,
-                            help='Local hour (Africa/Addis_Ababa) to send at in daemon mode. Default 9.')
+                            help='Keep running; send once a day when the hour set on the admin dashboard comes.')
 
     def handle(self, *args, **options):
         if not options['daemon']:
             self._run()
             return
 
-        hour = options['hour']
-        self.stdout.write(f'Attachment reminder daemon started; sends daily at {hour:02d}:00.')
+        self.stdout.write('Attachment reminder daemon started; schedule is set on the admin dashboard.')
         while True:
-            now = timezone.localtime()
-            # Catch up after a restart: users already reminded today are skipped.
-            if now.hour >= hour:
-                self._run()
-            next_run = timezone.make_aware(datetime.datetime.combine(
-                now.date() + datetime.timedelta(days=1 if now.hour >= hour else 0),
-                datetime.time(hour=hour),
-            ))
-            time.sleep(max((next_run - timezone.localtime()).total_seconds(), 60))
+            close_old_connections()
+            try:
+                # Also catches up after a restart: it has not run yet today.
+                if reminder_due():
+                    self._run()
+            except Exception as e:
+                self.stderr.write(f'Attachment reminder check failed: {e}')
+            close_old_connections()
+            time.sleep(CHECK_EVERY_SECONDS)
 
     def _run(self):
-        close_old_connections()
         try:
             counts = send_missing_attachment_reminders(log=self.stdout.write)
             self.stdout.write(self.style.SUCCESS(
@@ -46,5 +45,3 @@ class Command(BaseCommand):
             ))
         except Exception as e:
             self.stderr.write(f'Attachment reminders failed: {e}')
-        finally:
-            close_old_connections()
