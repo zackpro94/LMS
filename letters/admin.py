@@ -1,7 +1,7 @@
 from django.contrib import admin
 from .models import (
     Department, ReferenceCounter, Letter, Attachment, ActionLog, Category, UserProfile, SavedSearch,
-    SystemSetting, CustomSMSLog,
+    SystemSetting, CustomSMSLog, LetterForward,
 )
 
 
@@ -19,6 +19,16 @@ class AttachmentInline(admin.TabularInline):
     model = Attachment
     extra = 0
     readonly_fields = ('uploaded_at',)
+
+
+class LetterForwardInline(admin.TabularInline):
+    model = LetterForward
+    extra = 0
+    fields = ('forwarded_at', 'forwarded_by', 'from_department', 'from_person',
+              'to_department', 'to_person', 'note', 'due_date')
+    readonly_fields = fields
+    can_delete = False
+    show_change_link = False
 
 
 class ActionLogInline(admin.TabularInline):
@@ -60,7 +70,8 @@ class LetterAdmin(admin.ModelAdmin):
     )
     readonly_fields = ('reference_no', 'short_code', 'created_at', 'updated_at')
     date_hierarchy = 'date'
-    inlines = [AttachmentInline, ActionLogInline]
+    inlines = [AttachmentInline, LetterForwardInline, ActionLogInline]
+    filter_horizontal = ('cc_departments', 'cc_users')
     raw_id_fields = ('assigned_person', 'created_by', 'related_letter')
 
 

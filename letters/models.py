@@ -159,6 +159,14 @@ class Letter(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
         null=True, blank=True, related_name='assigned_letters',
     )
+    cc_departments = models.ManyToManyField(
+        Department, blank=True, related_name='cc_letters',
+        help_text='Departments that received a copy (read-only access)',
+    )
+    cc_users = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, blank=True, related_name='cc_letters',
+        help_text='People who received a copy (read-only access)',
+    )
     status = models.CharField(
         max_length=20, choices=STATUS_CHOICES, default=DRAFTED,
     )
@@ -311,6 +319,51 @@ class Letter(models.Model):
         super().save(*args, **kwargs)
 
 
+class LetterForward(models.Model):
+    """
+    One forwarding step of a letter: who passed it on, from which holder to
+    which, the instruction note, and any departments or people copied (CC).
+    A forward with no to_department/to_person only shares copies.
+    """
+    letter = models.ForeignKey(
+        Letter, on_delete=models.CASCADE, related_name='forwards',
+    )
+    forwarded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        related_name='letter_forwards_sent',
+    )
+    forwarded_at = models.DateTimeField(auto_now_add=True)
+    from_department = models.ForeignKey(
+        Department, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    from_person = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    to_department = models.ForeignKey(
+        Department, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    to_person = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='letter_forwards_received',
+    )
+    cc_departments = models.ManyToManyField(Department, blank=True, related_name='+')
+    cc_users = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name='+')
+    note = models.TextField(help_text='Instruction or message for the recipients')
+    due_date = models.DateField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-forwarded_at', '-id']
+        indexes = [models.Index(fields=['letter', 'forwarded_at'])]
+
+    def __str__(self):
+        return f'Forward of {self.letter} at {self.forwarded_at:%Y-%m-%d %H:%M}'
+
+    @property
+    def reassigned(self):
+        """True if this step moved the letter (not just CC copies)."""
+        return bool(self.to_department_id or self.to_person_id)
+
+
 class Attachment(models.Model):
     """File attachment linked to a letter."""
     letter = models.ForeignKey(
@@ -338,6 +391,13 @@ class Attachment(models.Model):
         """Return just the filename portion of the upload path."""
         import os
         return os.path.basename(self.file.name)
+
+    IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp')
+
+    @property
+    def is_image(self):
+        """True if the file is an image the browser can show (used for thumbnails/viewer)."""
+        return self.file.name.lower().endswith(self.IMAGE_EXTENSIONS)
 
     def save(self, *args, **kwargs):
         # Generate short code if not exists
@@ -552,6 +612,8 @@ class Notification(models.Model):
         ('attachment_added', 'Attachment Added'),
         ('overdue_warning', 'Overdue Warning'),
         ('comment_added', 'Comment Added'),
+        ('letter_forwarded', 'Letter Forwarded'),
+        ('letter_cc', 'Letter Copy (CC)'),
     ]
     
     recipient = models.ForeignKey(

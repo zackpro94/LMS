@@ -437,3 +437,92 @@ class TelegramAttachNewLetterTests(TestCase):
         self.letter.save()
         handle_telegram_webhook({'message': {'chat': {'id': int(self.chat_id)}, 'text': 'IN/2026/0510'}})
         self.assertIn('Old paper archive', mock_tg.call_args[0][1])
+
+
+class TelegramCommandButtonTests(TestCase):
+    """Reply-keyboard buttons: right buttons per step, labels act as commands."""
+
+    def setUp(self):
+        self.chat_id = '999333'
+        self.user = User.objects.create_user(username='buttonuser', password='Password123!')
+        profile, _ = UserProfile.objects.get_or_create(user=self.user)
+        profile.phone_number = '0911555666'
+        profile.save()
+
+    def tearDown(self):
+        _clear_session(self.chat_id)
+
+    def _send(self, **message):
+        message.setdefault('chat', {'id': int(self.chat_id)})
+        message.setdefault('from', {'id': 4242})
+        return handle_telegram_webhook({'message': message})
+
+    @staticmethod
+    def _labels(mock_tg):
+        markup = mock_tg.call_args.kwargs.get('reply_markup') or {}
+        return [btn['text'] for row in markup.get('keyboard', []) for btn in row]
+
+    @patch('letters.telegram_utils.send_telegram_message')
+    def test_main_menu_on_help(self, mock_tg):
+        from letters.telegram_utils import BTN_ATTACH, BTN_HELP, BTN_LOGOUT
+        self._send(text='/help')
+        labels = self._labels(mock_tg)
+        self.assertIn(BTN_ATTACH, labels)
+        self.assertIn(BTN_HELP, labels)
+        self.assertNotIn(BTN_LOGOUT, labels)  # not logged in
+
+    @patch('letters.telegram_utils.send_telegram_message')
+    def test_attach_button_starts_flow_and_offers_contact_share(self, mock_tg):
+        from letters.telegram_utils import BTN_ATTACH, BTN_SHARE_PHONE, BTN_CANCEL
+        self._send(text=BTN_ATTACH)
+        self.assertEqual(_get_session(self.chat_id).get('state'), STATE_AWAITING_PHONE)
+        markup = mock_tg.call_args.kwargs['reply_markup']
+        share = markup['keyboard'][0][0]
+        self.assertEqual(share['text'], BTN_SHARE_PHONE)
+        self.assertTrue(share['request_contact'])
+        self.assertIn(BTN_CANCEL, self._labels(mock_tg))
+
+    @patch('letters.sms_utils.send_sms', return_value=True)
+    @patch('letters.telegram_utils.send_telegram_message')
+    def test_shared_own_contact_sends_otp(self, mock_tg, mock_sms):
+        self._send(text='/attach')
+        self._send(contact={'phone_number': '251911555666', 'user_id': 4242})
+        self.assertEqual(_get_session(self.chat_id).get('state'), STATE_AWAITING_OTP)
+        self.assertEqual(mock_sms.call_count, 1)
+
+    @patch('letters.sms_utils.send_sms', return_value=True)
+    @patch('letters.telegram_utils.send_telegram_message')
+    def test_forwarded_contact_is_rejected(self, mock_tg, mock_sms):
+        self._send(text='/attach')
+        self._send(contact={'phone_number': '251911555666', 'user_id': 1111})
+        self.assertEqual(_get_session(self.chat_id).get('state'), STATE_AWAITING_PHONE)
+        mock_sms.assert_not_called()
+
+    @patch('letters.telegram_utils.delete_telegram_messages')
+    @patch('letters.telegram_utils.send_telegram_message')
+    def test_done_and_cancel_buttons(self, mock_tg, mock_del):
+        from letters.telegram_utils import (_set_session, BTN_DONE, BTN_CANCEL,
+                                            BTN_ATTACH, BTN_LOGOUT)
+        _set_session(self.chat_id, state=STATE_AWAITING_ATTACHMENT, user_id=self.user.id,
+                     authenticated_user_id=self.user.id, letter_id=1, upload_count=0)
+        self._send(text='hello')  # text while waiting for a file
+        self.assertEqual(self._labels(mock_tg), [BTN_DONE, BTN_CANCEL])
+
+        self._send(text=BTN_DONE)
+        session = _get_session(self.chat_id)
+        self.assertIsNone(session.get('state'))
+        # Reply after Done shows the logged-in main menu, not the upload buttons
+        labels = self._labels(mock_tg)
+        self.assertIn(BTN_ATTACH, labels)
+        self.assertIn(BTN_LOGOUT, labels)
+
+    @patch('letters.telegram_utils.send_telegram_message')
+    def test_notifications_have_no_keyboard(self, mock_tg):
+        from letters.telegram_utils import send_telegram_notification
+        profile = self.user.profile
+        profile.telegram_chat_id = self.chat_id
+        profile.telegram_notifications = True
+        profile.save()
+        send_telegram_notification(self.user, 'Title', 'Body')
+        if mock_tg.called:
+            self.assertIsNone(mock_tg.call_args.kwargs.get('reply_markup'))

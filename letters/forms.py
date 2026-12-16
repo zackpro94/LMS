@@ -1006,3 +1006,81 @@ class OldArchiveExcelImportForm(forms.Form):
 
 
 
+
+
+class UserChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, obj):
+        return obj.get_full_name() or obj.username
+
+
+class UserMultipleChoiceField(forms.ModelMultipleChoiceField):
+    def label_from_instance(self, obj):
+        return obj.get_full_name() or obj.username
+
+
+class ForwardLetterForm(forms.Form):
+    """
+    Forward an incoming letter to another department and/or person, and/or
+    send copies (CC). Leaving both "forward to" fields empty only sends copies.
+    """
+    to_department = forms.ModelChoiceField(
+        queryset=Department.objects.all(), required=False,
+        label='Forward to department', empty_label='— Keep current department —',
+    )
+    to_person = UserChoiceField(
+        queryset=User.objects.none(), required=False,
+        label='Forward to person', empty_label='— No specific person —',
+    )
+    cc_departments = forms.ModelMultipleChoiceField(
+        queryset=Department.objects.all(), required=False,
+        label='CC departments (copy, read-only)',
+        widget=forms.SelectMultiple(attrs={'size': 4}),
+    )
+    cc_users = UserMultipleChoiceField(
+        queryset=User.objects.none(), required=False,
+        label='CC people (copy, read-only)',
+        widget=forms.SelectMultiple(attrs={'size': 4}),
+    )
+    note = forms.CharField(
+        label='Note / instruction',
+        widget=forms.Textarea(attrs={'rows': 3, 'placeholder': 'e.g. Please review the pricing and reply by Friday.'}),
+        max_length=2000,
+    )
+    due_date = forms.DateField(
+        required=False, label='New due date (optional)',
+        widget=forms.DateInput(attrs={'type': 'date'}),
+    )
+
+    def __init__(self, *args, letter=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.letter = letter
+        active_users = User.objects.filter(is_active=True).order_by('first_name', 'last_name', 'username')
+        self.fields['to_person'].queryset = active_users
+        self.fields['cc_users'].queryset = active_users
+        for name, field in self.fields.items():
+            css = 'form-select' if isinstance(field.widget, (forms.Select, forms.SelectMultiple)) else 'form-control'
+            field.widget.attrs.setdefault('class', css)
+
+    def clean(self):
+        cleaned = super().clean()
+        to_dept = cleaned.get('to_department')
+        to_person = cleaned.get('to_person')
+        cc_depts = cleaned.get('cc_departments')
+        cc_users = cleaned.get('cc_users')
+        letter = self.letter
+
+        if not (to_dept or to_person or cc_depts or cc_users):
+            raise forms.ValidationError(
+                'Choose a department or person to forward to, or at least one CC recipient.'
+            )
+
+        if letter is not None and (to_dept or to_person):
+            new_dept = to_dept or letter.assigned_department
+            # Department-only forward hands it to the department; no person yet
+            new_person = to_person if to_person else (letter.assigned_person if not to_dept else None)
+            if new_dept == letter.assigned_department and new_person == letter.assigned_person:
+                raise forms.ValidationError(
+                    'The letter is already with this department and person. '
+                    'Choose someone else, or use CC to send a copy.'
+                )
+        return cleaned
