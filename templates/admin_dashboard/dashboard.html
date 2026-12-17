@@ -339,13 +339,20 @@
                   <input class="form-check-input" type="checkbox" role="switch" checked disabled id="reminderInApp">
                   <label class="form-check-label" for="reminderInApp">In-app &amp; push</label>
                 </div>
-                {% for field in reminder_form %}{% if field.name == 'attachment_reminder_telegram' or field.name == 'attachment_reminder_sms' or field.name == 'attachment_reminder_email' %}
+                {% for field in reminder_form %}{% if field.name == 'attachment_reminder_telegram' or field.name == 'attachment_reminder_sms' %}
                 <div class="form-check form-switch">
                   {{ field }}
                   <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
                 </div>
                 {% endif %}{% endfor %}
+                <div class="form-check form-switch">
+                  {{ reminder_form.attachment_reminder_email }}
+                  <label class="form-check-label{% if not email_delivery_configured %} text-muted{% endif %}" for="{{ reminder_form.attachment_reminder_email.id_for_label }}">{{ reminder_form.attachment_reminder_email.label }}</label>
+                </div>
               </div>
+              {% if not email_delivery_configured %}
+              <div class="form-text text-warning-emphasis mb-1"><i class="bi bi-exclamation-triangle me-1"></i>Email is paused: no mail server (SMTP) is set up yet. It starts automatically once one is configured.</div>
+              {% endif %}
               <div class="form-text mb-3">Each person's own Telegram, SMS and email preferences still apply. In-app is always on.</div>
 
               <button type="submit" class="btn btn-sm btn-primary fw-semibold"><i class="bi bi-save me-1"></i> Save settings</button>
