@@ -552,8 +552,11 @@
         e.preventDefault();
 
         // Extract query parameters from pagination link
-        const targetUrl = new URL(href, window.location.origin);
+        // Resolve against the current page so "?page=2" stays on this list
+        const targetUrl = new URL(href, window.location.href);
         targetUrl.searchParams.set('ajax', '1');
+        const pageUrl = new URL(targetUrl);
+        pageUrl.searchParams.delete('ajax');
 
         if (cfg.spinner) cfg.spinner.classList.remove('d-none');
 
@@ -562,7 +565,10 @@
             'X-Requested-With': 'XMLHttpRequest'
           }
         })
-          .then(res => res.json())
+          .then(res => {
+            if (!res.ok) throw new Error('Page load failed');
+            return res.json();
+          })
           .then(data => {
             if (cfg.spinner) cfg.spinner.classList.add('d-none');
             if (data.table_html) {
@@ -573,8 +579,7 @@
             }
 
             // Update URL
-            targetUrl.searchParams.delete('ajax');
-            window.history.replaceState({}, '', targetUrl.pathname + targetUrl.search);
+            window.history.replaceState({}, '', pageUrl.pathname + pageUrl.search);
 
             // Re-bind
             bindTableInteractions(cfg);
@@ -585,8 +590,8 @@
           .catch(err => {
             if (cfg.spinner) cfg.spinner.classList.add('d-none');
             console.error('Pagination AJAX error:', err);
-            // Fallback to normal navigation
-            window.location.href = href;
+            // Fallback to normal navigation (full page, never the AJAX fragment)
+            window.location.href = pageUrl.toString();
           });
       });
     });
