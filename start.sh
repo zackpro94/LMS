@@ -49,13 +49,13 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Daily reminder about letters without attachments. On/off, hour, waiting
-# days and channels are set on the admin dashboard (System Settings).
+# Scheduled reminders and summaries (attachment, due-date, weekly summary).
+# On/off, timing and channels are set on the admin dashboard (System Settings).
 # ATTACHMENT_REMINDERS_ENABLED=false stops the background job entirely.
 # ---------------------------------------------------------------------------
 if [ "$ATTACHMENT_REMINDERS_ENABLED" != "false" ] && [ "$ATTACHMENT_REMINDERS_ENABLED" != "False" ] && [ "$ATTACHMENT_REMINDERS_ENABLED" != "0" ]; then
-  echo "Starting attachment reminder daemon..."
-  python -u manage.py send_attachment_reminders --daemon 2>&1 &
+  echo "Starting reminder job (attachment, due-date, weekly summary)..."
+  python -u manage.py run_reminders --daemon 2>&1 &
 else
   echo "Attachment reminder daemon disabled (ATTACHMENT_REMINDERS_ENABLED=false)"
 fi

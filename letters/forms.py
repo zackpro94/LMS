@@ -1116,3 +1116,52 @@ class AttachmentReminderSettingsForm(forms.ModelForm):
             for name in ('attachment_reminders_enabled', 'attachment_reminder_telegram',
                          'attachment_reminder_sms', 'attachment_reminder_email')
         }
+
+
+def _switch(name):
+    return forms.CheckboxInput(attrs={'class': 'form-check-input', 'role': 'switch'})
+
+
+_HOUR_CHOICES = [(h, f'{h:02d}:00') for h in range(24)]
+
+
+class DueReminderSettingsForm(forms.ModelForm):
+    """Admin dashboard settings for the daily overdue / due-soon reminder."""
+    due_reminder_hour = forms.TypedChoiceField(
+        label='Send at', coerce=int, choices=_HOUR_CHOICES,
+        widget=forms.Select(attrs={'class': 'form-select form-select-sm'}),
+    )
+    due_reminder_days_before = forms.IntegerField(
+        label='Remind before due date (days)', min_value=0, max_value=14,
+        widget=forms.NumberInput(attrs={'class': 'form-control form-control-sm', 'min': 0, 'max': 14}),
+    )
+
+    class Meta:
+        model = SystemSetting
+        fields = ['due_reminders_enabled', 'due_reminder_hour', 'due_reminder_days_before',
+                  'due_reminder_telegram', 'due_reminder_sms', 'due_reminder_email']
+        labels = {'due_reminders_enabled': 'Send daily due-date reminders', 'due_reminder_telegram': 'Telegram',
+                  'due_reminder_sms': 'SMS', 'due_reminder_email': 'Email'}
+        widgets = {n: _switch(n) for n in ('due_reminders_enabled', 'due_reminder_telegram',
+                                            'due_reminder_sms', 'due_reminder_email')}
+
+
+class WeeklySummarySettingsForm(forms.ModelForm):
+    """Admin dashboard settings for the weekly summary sent to admins."""
+    weekly_summary_weekday = forms.TypedChoiceField(
+        label='Day', coerce=int, choices=SystemSetting.WEEKDAY_CHOICES,
+        widget=forms.Select(attrs={'class': 'form-select form-select-sm'}),
+    )
+    weekly_summary_hour = forms.TypedChoiceField(
+        label='Send at', coerce=int, choices=_HOUR_CHOICES,
+        widget=forms.Select(attrs={'class': 'form-select form-select-sm'}),
+    )
+
+    class Meta:
+        model = SystemSetting
+        fields = ['weekly_summary_enabled', 'weekly_summary_weekday', 'weekly_summary_hour',
+                  'weekly_summary_telegram', 'weekly_summary_email']
+        labels = {'weekly_summary_enabled': 'Send the weekly summary to admins',
+                  'weekly_summary_telegram': 'Telegram', 'weekly_summary_email': 'Email'}
+        widgets = {n: _switch(n) for n in ('weekly_summary_enabled', 'weekly_summary_telegram',
+                                            'weekly_summary_email')}

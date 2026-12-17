@@ -6,6 +6,10 @@
   <i class="bi bi-people text-info"></i>
 {% elif notification.notification_type == 'missing_attachment' %}
   <i class="bi bi-file-earmark-x text-danger"></i>
+{% elif notification.notification_type == 'due_reminder' %}
+  <i class="bi bi-alarm text-danger"></i>
+{% elif notification.notification_type == 'weekly_summary' %}
+  <i class="bi bi-graph-up-arrow text-primary"></i>
 {% elif notification.notification_type == 'announcement' %}
   <i class="bi bi-megaphone-fill text-warning"></i>
 {% elif notification.notification_type == 'status_changed' %}

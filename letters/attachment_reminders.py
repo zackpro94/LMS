@@ -110,7 +110,7 @@ def _send_in_app(user, letters, today):
         recipient=user, notification_type=NOTIFICATION_TYPE, title=title,
         message=message, related_letter=letters[0],
     )
-    path = letters[0].get_absolute_url() if len(letters) == 1 else reverse('letters:letter_list')
+    path = letters[0].get_absolute_url() if len(letters) == 1 else reverse('letters:letter_list') + '?attachments=without'
     try:
         send_push_notification(user, title, message, path)
     except Exception as e:
@@ -161,7 +161,7 @@ def _send_sms(user, letters):
         url = _site_url() + letters[0].get_absolute_url()
     else:
         body = f'{refs}\nPlease upload the scanned letters.'
-        url = _site_url() + reverse('letters:letter_list')
+        url = _site_url() + reverse('letters:letter_list') + '?attachments=without'
     return bool(send_sms_notification(user, f'AE LMS: {_title(letters)}', body, url))
 
 

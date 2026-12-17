@@ -1,7 +1,13 @@
 import django_filters
 from django import forms
+from django.contrib.auth import get_user_model
 from .models import Letter, Department, Category
 from .ethiopian_calendar import parse_ethiopian_date
+
+
+def staff_choices(request=None):
+    """Active staff, by name, for the "Registered by" / "Assigned to" filters."""
+    return get_user_model().objects.filter(is_active=True).order_by('first_name', 'last_name', 'username')
 
 
 class LetterFilter(django_filters.FilterSet):
@@ -31,6 +37,17 @@ class LetterFilter(django_filters.FilterSet):
         queryset=Department.objects.all(),
         empty_label='All Departments',
     )
+    created_by = django_filters.ModelChoiceFilter(
+        queryset=staff_choices,
+        empty_label='Anyone',
+        label='Registered by',
+    )
+    assigned_person = django_filters.ModelChoiceFilter(
+        queryset=staff_choices,
+        empty_label='Anyone',
+        null_label='Not assigned',
+        label='Assigned to',
+    )
     date_from = django_filters.DateFilter(
         field_name='date',
         lookup_expr='gte',
@@ -53,6 +70,20 @@ class LetterFilter(django_filters.FilterSet):
         label='To Date (E.C.)',
         widget=forms.TextInput(attrs={'placeholder': 'YYYY-MM-DD', 'class': 'form-control form-control-sm'}),
     )
+
+    attachments = django_filters.ChoiceFilter(
+        choices=[('with', 'With attachments'), ('without', 'Without attachments')],
+        empty_label='Any',
+        method='filter_attachments',
+        label='Attachments',
+    )
+
+    def filter_attachments(self, queryset, name, value):
+        if value == 'without':
+            return queryset.filter(attachments__isnull=True)
+        if value == 'with':
+            return queryset.filter(attachments__isnull=False).distinct()
+        return queryset
 
     def filter_eth_date_from(self, queryset, name, value):
         if value:
@@ -78,5 +109,5 @@ class LetterFilter(django_filters.FilterSet):
         model = Letter
         fields = [
             'direction', 'letter_type', 'status', 'category', 'priority',
-            'assigned_department',
+            'assigned_department', 'created_by', 'assigned_person',
         ]
