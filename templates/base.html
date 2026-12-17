@@ -92,7 +92,7 @@
       {% endif %}
       {% if lms_is_system_admin %}
       <li class="sidebar-nav-item mt-3">
-        <a href="{% url 'letters:admin_dashboard' %}" class="sidebar-nav-link {% if 'admin-dashboard' in request.path and 'custom-sms' not in request.path %}active{% endif %}" data-tooltip="System Settings">
+        <a href="{% url 'letters:admin_dashboard' %}" class="sidebar-nav-link {% if 'admin-dashboard' in request.path and 'custom-sms' not in request.path and 'custom-notification' not in request.path %}active{% endif %}" data-tooltip="System Settings">
           <i class="bi bi-sliders2-vertical"></i> <span>System Settings</span>
         </a>
       </li>
@@ -100,6 +100,11 @@
       <li class="sidebar-nav-item">
         <a href="{% url 'letters:custom_sms' %}" class="sidebar-nav-link {% if 'custom-sms' in request.path %}active{% endif %}" data-tooltip="Custom SMS">
           <i class="bi bi-chat-dots text-warning"></i> <span>Custom SMS</span>
+        </a>
+      </li>
+      <li class="sidebar-nav-item">
+        <a href="{% url 'letters:custom_notification' %}" class="sidebar-nav-link {% if 'custom-notification' in request.path %}active{% endif %}" data-tooltip="Custom Notification">
+          <i class="bi bi-megaphone text-warning"></i> <span>Custom Notification</span>
         </a>
       </li>
       {% endif %}

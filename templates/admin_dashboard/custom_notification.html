@@ -1,0 +1,305 @@
+{% extends 'base.html' %}
+
+{% block title %}Custom Notification{% endblock %}
+{% block page_title %}Custom Notification Broadcast{% endblock %}
+
+{% block extra_css %}
+<style>
+  .cn-recipient-list { max-height: 260px; overflow-y: auto; }
+  .cn-recipient-list .form-check { padding: 0.35rem 0.5rem 0.35rem 2rem; border-radius: 6px; }
+  .cn-recipient-list .form-check:hover { background: rgba(79, 70, 229, 0.06); }
+  .cn-mode .btn { flex: 1 1 0; }
+  .cn-log-item { cursor: pointer; }
+  .cn-log-item:hover { background: rgba(79, 70, 229, 0.05); }
+  .cn-preview { white-space: pre-line; }
+  #cnLogBody td.cn-status-sent { color: var(--bs-success); font-weight: 600; }
+  #cnLogBody td.cn-status-failed { color: var(--bs-danger); font-weight: 600; }
+  #cnLogBody td.cn-status-skipped { color: var(--bs-secondary); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+  <div class="d-flex align-items-center gap-3">
+    <div class="rounded-3 d-flex align-items-center justify-content-center flex-shrink-0" style="width: 52px; height: 52px; background: rgba(245, 158, 11, 0.15); color: #f59e0b; font-size: 1.5rem;">
+      <i class="bi bi-megaphone-fill"></i>
+    </div>
+    <div>
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <h5 class="mb-0 fw-bold">Notification Broadcast</h5>
+        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">SUPER ADMIN ONLY</span>
+      </div>
+      <p class="text-muted small mb-0 mt-1">Send an announcement to all staff, departments or chosen people: in the app, and by Telegram, email or SMS.</p>
+    </div>
+  </div>
+  <a href="{% url 'letters:custom_sms' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-chat-dots me-1"></i> SMS-only broadcast</a>
+</div>
+
+<div class="row g-4">
+  <!-- Composer -->
+  <div class="col-xl-8 col-lg-7">
+    <div class="card card-glass shadow-sm border-0">
+      <div class="card-body p-4">
+        <form method="post" id="customNotificationForm" novalidate>
+          {% csrf_token %}
+
+          <div class="mb-3">
+            <label for="cnTitle" class="form-label fw-semibold">Title</label>
+            <input type="text" class="form-control" id="cnTitle" name="title" maxlength="200" required
+                   value="{{ form_data.title|default:'' }}" placeholder="e.g. Office closed on Friday">
+          </div>
+
+          <div class="mb-3">
+            <label for="cnMessage" class="form-label fw-semibold">Message</label>
+            <textarea class="form-control" id="cnMessage" name="message" rows="5" maxlength="{{ max_message }}" required
+                      placeholder="Write the announcement…">{{ form_data.message|default:'' }}</textarea>
+            <div class="d-flex justify-content-between form-text">
+              <span>SMS copies are cut to about 300 characters.</span>
+              <span><span id="cnCount">0</span> / {{ max_message }}</span>
+            </div>
+          </div>
+
+          <div class="mb-4">
+            <label for="cnLetter" class="form-label fw-semibold">Related letter <span class="text-muted fw-normal">(optional)</span></label>
+            <input type="text" class="form-control" id="cnLetter" name="letter_reference"
+                   value="{{ form_data.letter_reference|default:'' }}" placeholder="Reference number, e.g. IN/2026/0100">
+            <div class="form-text">Adds a "View letter" link to the notification.</div>
+          </div>
+
+          <!-- Recipients -->
+          <div class="mb-4">
+            <div class="form-label fw-semibold">Send to</div>
+            <input type="hidden" name="recipient_mode" id="cnMode" value="{{ form_data.recipient_mode|default:'all_staff' }}">
+            <div class="btn-group cn-mode w-100 mb-3" role="group" aria-label="Recipients">
+              <button type="button" class="btn btn-outline-primary" data-mode="all_staff"><i class="bi bi-people-fill me-1"></i> All staff <span class="badge bg-secondary-subtle text-secondary ms-1">{{ total_staff_count }}</span></button>
+              <button type="button" class="btn btn-outline-primary" data-mode="by_department"><i class="bi bi-building me-1"></i> Departments</button>
+              <button type="button" class="btn btn-outline-primary" data-mode="selected_staff"><i class="bi bi-person-check me-1"></i> People</button>
+            </div>
+
+            <div data-panel="by_department" class="border rounded-3 p-2 cn-recipient-list d-none">
+              {% for dept in departments %}
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="departments" value="{{ dept.id }}" id="cnDept{{ dept.id }}"
+                       {% if dept.id|stringformat:"s" in form_data.departments %}checked{% endif %}>
+                <label class="form-check-label w-100 d-flex justify-content-between" for="cnDept{{ dept.id }}">
+                  <span>{{ dept.name }}</span><small class="text-muted">{{ dept.active_staff_count }} staff</small>
+                </label>
+              </div>
+              {% empty %}
+              <p class="text-muted small m-2">No departments yet.</p>
+              {% endfor %}
+            </div>
+
+            <div data-panel="selected_staff" class="d-none">
+              <input type="search" class="form-control form-control-sm mb-2" id="cnStaffSearch" placeholder="Search by name, username or department…">
+              <div class="border rounded-3 p-2 cn-recipient-list">
+                {% for staff in staff_members %}
+                <div class="form-check" data-search="{{ staff.get_full_name|lower }} {{ staff.username|lower }} {% for d in staff.departments.all %}{{ d.name|lower }} {% endfor %}">
+                  <input class="form-check-input" type="checkbox" name="staff_ids" value="{{ staff.id }}" id="cnStaff{{ staff.id }}"
+                         {% if staff.id|stringformat:"s" in form_data.staff_ids %}checked{% endif %}>
+                  <label class="form-check-label w-100 d-flex justify-content-between gap-2" for="cnStaff{{ staff.id }}">
+                    <span>{{ staff.get_full_name|default:staff.username }} <small class="text-muted">@{{ staff.username }}</small></span>
+                    <small class="text-muted text-truncate">{% for d in staff.departments.all %}{{ d.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</small>
+                  </label>
+                </div>
+                {% endfor %}
+              </div>
+              <div class="form-text"><span id="cnStaffSelected">0</span> selected</div>
+            </div>
+          </div>
+
+          <!-- Channels -->
+          <div class="mb-4">
+            <div class="form-label fw-semibold">Send by</div>
+            <div class="d-flex flex-wrap gap-3">
+              <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" checked disabled id="cnInApp">
+                <input type="hidden" name="channels" value="in_app">
+                <label class="form-check-label" for="cnInApp">In-app &amp; push</label>
+              </div>
+              <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" name="channels" value="telegram" id="cnTelegram"
+                       {% if 'telegram' in form_data.channels %}checked{% endif %}>
+                <label class="form-check-label" for="cnTelegram">Telegram</label>
+              </div>
+              <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" name="channels" value="email" id="cnEmail"
+                       {% if 'email' in form_data.channels %}checked{% endif %} {% if not email_configured %}disabled{% endif %}>
+                <label class="form-check-label{% if not email_configured %} text-muted{% endif %}" for="cnEmail">Email{% if not email_configured %} <small>(no mail service set up)</small>{% endif %}</label>
+              </div>
+              <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" name="channels" value="sms" id="cnSms"
+                       {% if 'sms' in form_data.channels %}checked{% endif %} {% if not sms_configured %}disabled{% endif %}>
+                <label class="form-check-label{% if not sms_configured %} text-muted{% endif %}" for="cnSms">SMS{% if not sms_configured %} <small>(not configured)</small>{% endif %}</label>
+              </div>
+            </div>
+            <div class="form-text">Each person only gets Telegram, email or SMS if they've turned that on in their own settings. SMS costs credit per message.</div>
+          </div>
+
+          <button type="submit" class="btn btn-primary fw-semibold px-4" id="cnSubmit">
+            <i class="bi bi-send-fill me-2"></i>Send notification
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Preview + history -->
+  <div class="col-xl-4 col-lg-5">
+    <div class="card card-glass shadow-sm border-0 mb-4">
+      <div class="card-header bg-transparent fw-semibold"><i class="bi bi-eye me-2"></i>Preview</div>
+      <div class="card-body">
+        <div class="d-flex gap-2">
+          <i class="bi bi-megaphone-fill text-warning fs-5"></i>
+          <div class="flex-grow-1 min-w-0">
+            <div class="fw-semibold" id="cnPreviewTitle">Title</div>
+            <div class="text-muted small cn-preview" id="cnPreviewMessage">Your message appears here.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card card-glass shadow-sm border-0">
+      <div class="card-header bg-transparent fw-semibold"><i class="bi bi-clock-history me-2"></i>Recent broadcasts</div>
+      <div class="list-group list-group-flush">
+        {% for log in logs %}
+        <button type="button" class="list-group-item list-group-item-action cn-log-item text-start" data-log-url="{% url 'letters:custom_notification_log_detail' log.pk %}">
+          <div class="d-flex justify-content-between gap-2">
+            <span class="fw-semibold text-truncate">{{ log.title }}</span>
+            <small class="text-muted text-nowrap">{{ log.created_at|date:"M d, H:i" }}</small>
+          </div>
+          <small class="text-muted">{{ log.target_type }} · {{ log.total_recipients }} people · {{ log.channel_labels|join:", " }}</small>
+        </button>
+        {% empty %}
+        <div class="list-group-item text-muted small">No broadcasts yet.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Log detail modal -->
+<div class="modal fade" id="cnLogModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="cnLogTitle">Broadcast</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body" id="cnLogBody"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  const form = document.getElementById('customNotificationForm');
+  const modeInput = document.getElementById('cnMode');
+  const modeButtons = document.querySelectorAll('.cn-mode [data-mode]');
+  const panels = document.querySelectorAll('[data-panel]');
+
+  function setMode(mode) {
+    modeInput.value = mode;
+    modeButtons.forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+    panels.forEach(p => p.classList.toggle('d-none', p.dataset.panel !== mode));
+  }
+  modeButtons.forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  setMode(modeInput.value || 'all_staff');
+
+  // Staff search + count
+  const search = document.getElementById('cnStaffSearch');
+  const staffBoxes = document.querySelectorAll('input[name="staff_ids"]');
+  const selectedCount = document.getElementById('cnStaffSelected');
+  function updateSelected() {
+    selectedCount.textContent = [...staffBoxes].filter(b => b.checked).length;
+  }
+  staffBoxes.forEach(b => b.addEventListener('change', updateSelected));
+  updateSelected();
+  if (search) search.addEventListener('input', () => {
+    const q = search.value.trim().toLowerCase();
+    document.querySelectorAll('[data-search]').forEach(row => {
+      row.classList.toggle('d-none', q && !row.dataset.search.includes(q));
+    });
+  });
+
+  // Live preview + character count
+  const title = document.getElementById('cnTitle');
+  const message = document.getElementById('cnMessage');
+  function preview() {
+    document.getElementById('cnPreviewTitle').textContent = title.value.trim() || 'Title';
+    document.getElementById('cnPreviewMessage').textContent = message.value.trim() || 'Your message appears here.';
+    document.getElementById('cnCount').textContent = message.value.length;
+  }
+  title.addEventListener('input', preview);
+  message.addEventListener('input', preview);
+  preview();
+
+  // Confirm before sending
+  form.addEventListener('submit', (e) => {
+    const mode = modeInput.value;
+    let who = 'all staff';
+    if (mode === 'by_department') who = document.querySelectorAll('input[name="departments"]:checked').length + ' department(s)';
+    if (mode === 'selected_staff') who = selectedCount.textContent + ' person(s)';
+    const extra = [...form.querySelectorAll('input[name="channels"]:checked')].map(c => c.nextElementSibling.textContent.trim().split(' ')[0]);
+    const via = ['in-app'].concat(extra).join(', ');
+    if (!confirm(`Send "${title.value.trim()}" to ${who} by ${via}?`)) {
+      e.preventDefault();
+      return;
+    }
+    const btn = document.getElementById('cnSubmit');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Sending…';
+  });
+
+  // Log details (built with textContent: messages are user-typed)
+  const modalEl = document.getElementById('cnLogModal');
+  const modal = new bootstrap.Modal(modalEl);
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  document.querySelectorAll('[data-log-url]').forEach(item => item.addEventListener('click', async () => {
+    const body = document.getElementById('cnLogBody');
+    body.replaceChildren(el('div', 'text-muted', 'Loading…'));
+    modal.show();
+    try {
+      const data = await (await fetch(item.dataset.logUrl)).json();
+      document.getElementById('cnLogTitle').textContent = data.title;
+      body.replaceChildren();
+      body.append(el('p', 'small text-muted mb-2',
+        `${data.created_at} · by ${data.sender} · ${data.target_type}` + (data.letter ? ` · letter ${data.letter}` : '')));
+      body.append(el('div', 'cn-preview border rounded-3 p-3 mb-3', data.message));
+      const counts = el('div', 'd-flex flex-wrap gap-2 mb-3');
+      data.channels.forEach(c => counts.append(el('span', 'badge bg-light text-dark border',
+        `${data.channel_labels[c]}: ${data.channel_counts[c] || 0} / ${data.total_recipients}`)));
+      body.append(counts);
+      const table = el('table', 'table table-sm align-middle mb-0');
+      const head = el('tr');
+      head.append(el('th', '', 'Recipient'));
+      data.channels.forEach(c => head.append(el('th', '', data.channel_labels[c])));
+      table.append(el('thead')); table.tHead.append(head);
+      const tbody = el('tbody');
+      data.delivery_details.forEach(r => {
+        const tr = el('tr');
+        tr.append(el('td', '', `${r.name} (@${r.username})`));
+        data.channels.forEach(c => {
+          const s = (r.channels || {})[c] || '-';
+          tr.append(el('td', 'cn-status-' + s, s));
+        });
+        tbody.append(tr);
+      });
+      table.append(tbody);
+      const wrap = el('div', 'table-responsive');
+      wrap.append(table);
+      body.append(wrap);
+    } catch (err) {
+      body.replaceChildren(el('div', 'text-danger', 'Could not load the details.'));
+    }
+  }));
+})();
+</script>
+{% endblock %}
