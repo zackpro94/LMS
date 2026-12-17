@@ -38,6 +38,7 @@ from .forms import (
 from .models import (
     ActionLog, Attachment, AttachmentView, Department, Letter, Category, SavedSearch,
     UserProfile, Notification, PushSubscription, SystemSetting, CustomSMSLog,
+    CustomNotificationLog,
 )
 from .attachment_reminders import (
     email_delivery_configured, reminder_preview, send_missing_attachment_reminders,
@@ -2094,6 +2095,118 @@ class CustomSMSLogDetailView(LoginRequiredMixin, SuperuserRequiredMixin, View):
         })
 
 
+class CustomNotificationView(LoginRequiredMixin, SuperuserRequiredMixin, View):
+    """
+    Super Admin only: broadcast a custom notification to staff, departments or
+    chosen people, in-app (with push and live pop-up) and optionally by
+    Telegram, email and SMS. Each person's own channel preferences apply.
+    """
+    template_name = 'admin_dashboard/custom_notification.html'
+    MAX_MESSAGE = 2000
+
+    def _context(self, form_data=None):
+        from .attachment_reminders import email_delivery_configured
+        staff = (User.objects.filter(is_active=True).select_related('profile')
+                 .prefetch_related('departments').order_by('first_name', 'username'))
+        return {
+            'staff_members': staff,
+            'total_staff_count': staff.count(),
+            'departments': Department.objects.annotate(
+                active_staff_count=Count('users', filter=Q(users__is_active=True))).order_by('name'),
+            'logs': CustomNotificationLog.objects.select_related('sender', 'related_letter')[:50],
+            'email_configured': email_delivery_configured(),
+            'sms_configured': bool(getattr(settings, 'AFROMESSAGE_API_TOKEN', '')),
+            'max_message': self.MAX_MESSAGE,
+            'form_data': form_data or {'recipient_mode': 'all_staff', 'channels': ['in_app']},
+        }
+
+    def get(self, request):
+        return render(request, self.template_name, self._context())
+
+    def post(self, request):
+        from .broadcast import send_broadcast
+
+        data = {
+            'title': request.POST.get('title', '').strip(),
+            'message': request.POST.get('message', '').strip(),
+            'recipient_mode': request.POST.get('recipient_mode', 'all_staff'),
+            'departments': request.POST.getlist('departments'),
+            'staff_ids': request.POST.getlist('staff_ids'),
+            'channels': request.POST.getlist('channels'),
+            'letter_reference': request.POST.get('letter_reference', '').strip(),
+        }
+        errors = []
+        if not data['title']:
+            errors.append('Please enter a title.')
+        elif len(data['title']) > 200:
+            errors.append('The title can be at most 200 characters.')
+        if not data['message']:
+            errors.append('Please enter a message.')
+        elif len(data['message']) > self.MAX_MESSAGE:
+            errors.append(f'The message can be at most {self.MAX_MESSAGE} characters.')
+
+        users = User.objects.filter(is_active=True).select_related('profile')
+        mode = data['recipient_mode']
+        if mode == 'by_department':
+            if not data['departments']:
+                errors.append('Please select at least one department.')
+            users = users.filter(departments__id__in=data['departments']).distinct()
+            target = 'Departments: ' + ', '.join(
+                Department.objects.filter(id__in=data['departments']).values_list('name', flat=True))
+        elif mode == 'selected_staff':
+            if not data['staff_ids']:
+                errors.append('Please select at least one person.')
+            users = users.filter(id__in=data['staff_ids'])
+            target = 'Selected Staff'
+        else:
+            mode = 'all_staff'
+            target = 'All Staff'
+
+        letter = None
+        if data['letter_reference']:
+            letter = Letter.objects.filter(reference_no__iexact=data['letter_reference']).first()
+            if not letter:
+                errors.append(f'No letter found with reference "{data["letter_reference"]}".')
+
+        if not errors and not users.exists():
+            errors.append('No active staff match the selected recipients.')
+
+        if errors:
+            for e in errors:
+                messages.error(request, e)
+            return render(request, self.template_name, self._context(data), status=400)
+
+        log = send_broadcast(
+            sender=request.user, users=list(users), title=data['title'][:200],
+            message=data['message'], channels=data['channels'], letter=letter,
+            target_type=target[:50],
+        )
+        labels = dict(CustomNotificationLog.CHANNEL_CHOICES)
+        summary = ', '.join(f'{labels[c]} {log.channel_counts.get(c, 0)}' for c in log.channels)
+        messages.success(request, f'Notification sent to {log.total_recipients} people ({summary}).')
+        return redirect('letters:custom_notification')
+
+
+class CustomNotificationLogDetailView(LoginRequiredMixin, SuperuserRequiredMixin, View):
+    """JSON details of a broadcast for the log modal."""
+    def get(self, request, pk):
+        log = get_object_or_404(CustomNotificationLog, pk=pk)
+        return JsonResponse({
+            'id': log.id,
+            'sender': (log.sender.get_full_name() or log.sender.username) if log.sender else 'System',
+            'title': log.title,
+            'message': log.message,
+            'letter': (log.related_letter.reference_no or f'#{log.related_letter.pk}') if log.related_letter else '',
+            'target_type': log.target_type,
+            'channels': log.channels,
+            'channel_labels': dict(CustomNotificationLog.CHANNEL_CHOICES),
+            'channel_counts': log.channel_counts,
+            'total_recipients': log.total_recipients,
+            'created_at': timezone.localtime(log.created_at).strftime('%b %d, %Y %I:%M %p'),
+            'delivery_details': log.delivery_details,
+        })
+
+
 # ---------------------------------------------------------------------------
 # Short URL redirect for file sharing
 # ---------------------------------------------------------------------------
@@ -2366,6 +2479,7 @@ class NotificationAPIView(LoginRequiredMixin, View):
                 'letter_forwarded': 'bi-forward-fill',
                 'letter_cc': 'bi-people',
                 'missing_attachment': 'bi-file-earmark-x',
+                'announcement': 'bi-megaphone-fill',
                 'status_changed': 'bi-arrow-repeat',
                 'action_added': 'bi-list-check',
                 'attachment_added': 'bi-paperclip',
@@ -2378,6 +2492,7 @@ class NotificationAPIView(LoginRequiredMixin, View):
                 'letter_forwarded': 'primary',
                 'letter_cc': 'info',
                 'missing_attachment': 'danger',
+                'announcement': 'warning',
                 'status_changed': 'info',
                 'action_added': 'success',
                 'attachment_added': 'warning',

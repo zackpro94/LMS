@@ -615,6 +615,7 @@ class Notification(models.Model):
         ('letter_forwarded', 'Letter Forwarded'),
         ('letter_cc', 'Letter Copy (CC)'),
         ('missing_attachment', 'Missing Attachment'),
+        ('announcement', 'Announcement'),
     ]
     
     recipient = models.ForeignKey(
@@ -845,3 +846,49 @@ class CustomSMSLog(models.Model):
         sender_name = self.sender.username if self.sender else 'System'
         return f"Custom SMS by {sender_name} ({self.success_count}/{self.total_recipients}) on {self.created_at.strftime('%Y-%m-%d %H:%M')}"
 
+
+class CustomNotificationLog(models.Model):
+    """Audit log of custom notifications broadcast by super admins to staff."""
+    CHANNEL_CHOICES = [
+        ('in_app', 'In-app & push'),
+        ('telegram', 'Telegram'),
+        ('email', 'Email'),
+        ('sms', 'SMS'),
+    ]
+
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='custom_notification_broadcasts',
+        help_text='Super admin who sent the broadcast',
+    )
+    title = models.CharField(max_length=200)
+    message = models.TextField()
+    related_letter = models.ForeignKey(
+        'Letter', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='custom_notification_broadcasts',
+    )
+    channels = models.JSONField(default=list, help_text='Channels used, e.g. ["in_app", "telegram"]')
+    target_type = models.CharField(max_length=50, default='All Staff')
+    total_recipients = models.PositiveIntegerField(default=0)
+    channel_counts = models.JSONField(
+        default=dict, blank=True,
+        help_text='Delivered count per channel, e.g. {"in_app": 12, "telegram": 5}',
+    )
+    delivery_details = models.JSONField(
+        default=list, blank=True,
+        help_text='Per recipient: [{name, username, channels: {channel: "sent"|"skipped"|"failed"}}]',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Custom Notification Log'
+        verbose_name_plural = 'Custom Notification Logs'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        sender_name = self.sender.username if self.sender else 'System'
+        return f'"{self.title}" by {sender_name} to {self.total_recipients} on {self.created_at:%Y-%m-%d %H:%M}'
+
+    def channel_labels(self):
+        labels = dict(self.CHANNEL_CHOICES)
+        return [labels.get(c, c) for c in self.channels]

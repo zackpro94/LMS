@@ -87,6 +87,8 @@ urlpatterns = [
     # Super Admin Custom SMS Broadcast
     path('admin-dashboard/custom-sms/', views.CustomSMSView.as_view(), name='custom_sms'),
     path('admin-dashboard/custom-sms/log/<int:pk>/', views.CustomSMSLogDetailView.as_view(), name='custom_sms_log_detail'),
+    path('admin-dashboard/custom-notification/', views.CustomNotificationView.as_view(), name='custom_notification'),
+    path('admin-dashboard/custom-notification/log/<int:pk>/', views.CustomNotificationLogDetailView.as_view(), name='custom_notification_log_detail'),
 
     # User profile
     path('profile/', views.UserProfileView.as_view(), name='user_profile'),

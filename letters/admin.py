@@ -1,7 +1,7 @@
 from django.contrib import admin
 from .models import (
     Department, ReferenceCounter, Letter, Attachment, ActionLog, Category, UserProfile, SavedSearch,
-    SystemSetting, CustomSMSLog, LetterForward,
+    SystemSetting, CustomSMSLog, LetterForward, CustomNotificationLog,
 )
 
 
@@ -135,3 +135,11 @@ class CustomSMSLogAdmin(admin.ModelAdmin):
     search_fields = ('message', 'sender__username')
     readonly_fields = ('sender', 'message', 'target_type', 'total_recipients', 'success_count', 'failed_count', 'delivery_details', 'created_at')
 
+
+@admin.register(CustomNotificationLog)
+class CustomNotificationLogAdmin(admin.ModelAdmin):
+    list_display = ('title', 'sender', 'target_type', 'total_recipients', 'created_at')
+    list_filter = ('created_at',)
+    search_fields = ('title', 'message', 'sender__username')
+    readonly_fields = ('sender', 'title', 'message', 'related_letter', 'channels', 'target_type',
+                       'total_recipients', 'channel_counts', 'delivery_details', 'created_at')

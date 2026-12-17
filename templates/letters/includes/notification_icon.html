@@ -6,6 +6,8 @@
   <i class="bi bi-people text-info"></i>
 {% elif notification.notification_type == 'missing_attachment' %}
   <i class="bi bi-file-earmark-x text-danger"></i>
+{% elif notification.notification_type == 'announcement' %}
+  <i class="bi bi-megaphone-fill text-warning"></i>
 {% elif notification.notification_type == 'status_changed' %}
   <i class="bi bi-arrow-repeat text-info"></i>
 {% elif notification.notification_type == 'action_added' %}
