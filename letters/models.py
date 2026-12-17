@@ -616,6 +616,8 @@ class Notification(models.Model):
         ('letter_cc', 'Letter Copy (CC)'),
         ('missing_attachment', 'Missing Attachment'),
         ('announcement', 'Announcement'),
+        ('due_reminder', 'Due Date Reminder'),
+        ('weekly_summary', 'Weekly Summary'),
     ]
     
     recipient = models.ForeignKey(
@@ -718,6 +720,32 @@ class SystemSetting(models.Model):
     attachment_reminder_last_run = models.DateTimeField(
         null=True, blank=True, help_text='When the daily reminder last ran'
     )
+    due_reminders_enabled = models.BooleanField(
+        default=True, help_text='Send a daily reminder about overdue letters and letters due soon'
+    )
+    due_reminder_hour = models.PositiveSmallIntegerField(
+        default=8, help_text='Hour of the day (Addis Ababa time, 0-23) to send the due-date reminder'
+    )
+    due_reminder_days_before = models.PositiveSmallIntegerField(
+        default=1, help_text='Remind this many days before the due date (0 = only on the day)'
+    )
+    due_reminder_telegram = models.BooleanField(default=True, help_text='Send due-date reminders by Telegram')
+    due_reminder_sms = models.BooleanField(default=True, help_text='Send due-date reminders by SMS')
+    due_reminder_email = models.BooleanField(default=True, help_text='Send due-date reminders by email')
+    due_reminder_last_run = models.DateTimeField(null=True, blank=True)
+
+    WEEKDAY_CHOICES = [(0, 'Monday'), (1, 'Tuesday'), (2, 'Wednesday'), (3, 'Thursday'),
+                       (4, 'Friday'), (5, 'Saturday'), (6, 'Sunday')]
+    weekly_summary_enabled = models.BooleanField(
+        default=True, help_text='Send admins a weekly summary of letter activity'
+    )
+    weekly_summary_weekday = models.PositiveSmallIntegerField(default=0, choices=WEEKDAY_CHOICES)
+    weekly_summary_hour = models.PositiveSmallIntegerField(
+        default=8, help_text='Hour of the day (Addis Ababa time, 0-23) to send the weekly summary'
+    )
+    weekly_summary_telegram = models.BooleanField(default=True, help_text='Send the weekly summary by Telegram')
+    weekly_summary_email = models.BooleanField(default=True, help_text='Send the weekly summary by email')
+    weekly_summary_last_run = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,

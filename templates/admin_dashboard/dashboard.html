@@ -379,6 +379,7 @@
               <small class="text-muted mb-3">
                 Last sent:
                 {% if system_setting.attachment_reminder_last_run %}{{ system_setting.attachment_reminder_last_run|date:"M d, Y H:i" }}{% else %}never{% endif %}
+                · <a href="{% url 'letters:letter_list' %}?attachments=without">View these letters</a>
               </small>
               <form method="post" action="{% url 'letters:admin_send_test_email' %}" id="testEmailForm" class="d-none">{% csrf_token %}</form>
               <form method="post" action="{% url 'letters:admin_send_attachment_reminders' %}" class="mt-auto">
@@ -386,6 +387,177 @@
                 <button type="submit" class="btn btn-sm btn-outline-danger fw-semibold" {% if not reminder_preview.users %}disabled{% endif %}
                         onclick="return confirm('Send today\'s attachment reminders now? People already reminded today are skipped.');">
                   <i class="bi bi-send me-1"></i> Send reminders now
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Due-Date Reminders -->
+<div class="row g-4 mt-1" id="due-reminders">
+  <div class="col-12">
+    <div class="card card-glass shadow-sm border-0">
+      <div class="card-header bg-transparent py-3 d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom">
+        <div class="d-flex align-items-center gap-2">
+          <span class="d-inline-flex align-items-center justify-content-center rounded-circle" style="width: 38px; height: 38px; background: #dc26261f; color: #dc2626;">
+            <i class="bi bi-alarm fs-5"></i>
+          </span>
+          <div>
+            <h6 class="mb-0 fw-bold">Due-Date Reminders</h6>
+            <small class="text-muted">Daily reminder to the assigned person (or the department, if nobody is assigned) about overdue letters and letters due soon</small>
+          </div>
+        </div>
+        {% if system_setting.due_reminders_enabled %}
+          <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill"><i class="bi bi-check-circle-fill me-1"></i> Active</span>
+        {% else %}
+          <span class="badge bg-secondary-subtle text-secondary border rounded-pill"><i class="bi bi-slash-circle me-1"></i> Off</span>
+        {% endif %}
+      </div>
+      <div class="card-body p-4">
+        <div class="row g-4">
+          <div class="col-lg-7">
+            <form method="post" action="{% url 'letters:admin_schedule_settings' 'due' %}" novalidate>
+              {% csrf_token %}
+              <div class="form-check form-switch mb-3">
+                {{ due_form.due_reminders_enabled }}
+                <label class="form-check-label fw-semibold" for="{{ due_form.due_reminders_enabled.id_for_label }}">{{ due_form.due_reminders_enabled.label }}</label>
+              </div>
+              <div class="row g-3 mb-3">
+                <div class="col-sm-6">
+                  <label class="form-label small fw-semibold" for="{{ due_form.due_reminder_hour.id_for_label }}">{{ due_form.due_reminder_hour.label }}</label>
+                  {{ due_form.due_reminder_hour }}
+                  {% for e in due_form.due_reminder_hour.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                </div>
+                <div class="col-sm-6">
+                  <label class="form-label small fw-semibold" for="{{ due_form.due_reminder_days_before.id_for_label }}">{{ due_form.due_reminder_days_before.label }}</label>
+                  {{ due_form.due_reminder_days_before }}
+                  <div class="form-text">0 = only on the due date. Overdue letters are always included.</div>
+                  {% for e in due_form.due_reminder_days_before.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                </div>
+              </div>
+              <div class="mb-1 small fw-semibold">Send by</div>
+              <div class="d-flex flex-wrap gap-3 mb-1">
+                <div class="form-check form-switch">
+                  <input class="form-check-input" type="checkbox" role="switch" checked disabled id="due-remindersInApp">
+                  <label class="form-check-label" for="due-remindersInApp">In-app &amp; push</label>
+                </div>
+                <div class="form-check form-switch">
+                  {{ due_form.due_reminder_telegram }}
+                  <label class="form-check-label" for="{{ due_form.due_reminder_telegram.id_for_label }}">{{ due_form.due_reminder_telegram.label }}</label>
+                </div>
+                <div class="form-check form-switch">
+                  {{ due_form.due_reminder_sms }}
+                  <label class="form-check-label" for="{{ due_form.due_reminder_sms.id_for_label }}">{{ due_form.due_reminder_sms.label }}</label>
+                </div>
+                <div class="form-check form-switch">
+                  {{ due_form.due_reminder_email }}
+                  <label class="form-check-label" for="{{ due_form.due_reminder_email.id_for_label }}">{{ due_form.due_reminder_email.label }}</label>
+                </div>
+              </div>
+              <div class="form-text mb-3">Each person's own Telegram, SMS and email preferences still apply.{% if not email_delivery_configured %} Email is paused until a mail service is set up.{% endif %}</div>
+              <button type="submit" class="btn btn-sm btn-primary fw-semibold"><i class="bi bi-save me-1"></i> Save settings</button>
+            </form>
+          </div>
+          <div class="col-lg-5">
+            <div class="p-3 rounded-3 border h-100 d-flex flex-column">
+              <div class="d-flex gap-4 mb-3">
+                <div><div class="fs-4 fw-bold text-danger">{{ due_preview.overdue }}</div><small class="text-muted">overdue</small></div>
+                <div><div class="fs-4 fw-bold">{{ due_preview.due_soon }}</div><small class="text-muted">due soon</small></div>
+                <div><div class="fs-4 fw-bold">{{ due_preview.users }}</div><small class="text-muted">{{ due_preview.users|pluralize:"person,people" }} to remind</small></div>
+              </div>
+              <small class="text-muted mb-3">Last sent: {% if system_setting.due_reminder_last_run %}{{ system_setting.due_reminder_last_run|date:"M d, Y H:i" }}{% else %}never{% endif %}
+                · <a href="{% url 'letters:overdue_letters' %}">View overdue letters</a></small>
+              <form method="post" action="{% url 'letters:admin_send_scheduled_now' 'due' %}" class="mt-auto">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-outline-primary fw-semibold" {% if not due_preview.users %}disabled{% endif %}
+                        onclick="return confirm('Send reminders now?');">
+                  <i class="bi bi-send me-1"></i> Send reminders now
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Weekly Summary -->
+<div class="row g-4 mt-1" id="weekly-summary">
+  <div class="col-12">
+    <div class="card card-glass shadow-sm border-0">
+      <div class="card-header bg-transparent py-3 d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom">
+        <div class="d-flex align-items-center gap-2">
+          <span class="d-inline-flex align-items-center justify-content-center rounded-circle" style="width: 38px; height: 38px; background: #4f46e51f; color: #4f46e5;">
+            <i class="bi bi-graph-up-arrow fs-5"></i>
+          </span>
+          <div>
+            <h6 class="mb-0 fw-bold">Weekly Summary</h6>
+            <small class="text-muted">Weekly numbers for admins: new, closed, open, overdue and per-department activity</small>
+          </div>
+        </div>
+        {% if system_setting.weekly_summary_enabled %}
+          <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill"><i class="bi bi-check-circle-fill me-1"></i> Active</span>
+        {% else %}
+          <span class="badge bg-secondary-subtle text-secondary border rounded-pill"><i class="bi bi-slash-circle me-1"></i> Off</span>
+        {% endif %}
+      </div>
+      <div class="card-body p-4">
+        <div class="row g-4">
+          <div class="col-lg-7">
+            <form method="post" action="{% url 'letters:admin_schedule_settings' 'weekly' %}" novalidate>
+              {% csrf_token %}
+              <div class="form-check form-switch mb-3">
+                {{ weekly_form.weekly_summary_enabled }}
+                <label class="form-check-label fw-semibold" for="{{ weekly_form.weekly_summary_enabled.id_for_label }}">{{ weekly_form.weekly_summary_enabled.label }}</label>
+              </div>
+              <div class="row g-3 mb-3">
+                <div class="col-sm-6">
+                  <label class="form-label small fw-semibold" for="{{ weekly_form.weekly_summary_weekday.id_for_label }}">{{ weekly_form.weekly_summary_weekday.label }}</label>
+                  {{ weekly_form.weekly_summary_weekday }}
+                  {% for e in weekly_form.weekly_summary_weekday.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                </div>
+                <div class="col-sm-6">
+                  <label class="form-label small fw-semibold" for="{{ weekly_form.weekly_summary_hour.id_for_label }}">{{ weekly_form.weekly_summary_hour.label }}</label>
+                  {{ weekly_form.weekly_summary_hour }}
+                  {% for e in weekly_form.weekly_summary_hour.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                </div>
+              </div>
+              <div class="mb-1 small fw-semibold">Send by</div>
+              <div class="d-flex flex-wrap gap-3 mb-1">
+                <div class="form-check form-switch">
+                  <input class="form-check-input" type="checkbox" role="switch" checked disabled id="weekly-summaryInApp">
+                  <label class="form-check-label" for="weekly-summaryInApp">In-app &amp; push</label>
+                </div>
+                <div class="form-check form-switch">
+                  {{ weekly_form.weekly_summary_telegram }}
+                  <label class="form-check-label" for="{{ weekly_form.weekly_summary_telegram.id_for_label }}">{{ weekly_form.weekly_summary_telegram.label }}</label>
+                </div>
+                <div class="form-check form-switch">
+                  {{ weekly_form.weekly_summary_email }}
+                  <label class="form-check-label" for="{{ weekly_form.weekly_summary_email.id_for_label }}">{{ weekly_form.weekly_summary_email.label }}</label>
+                </div>
+              </div>
+              <div class="form-text mb-3">Each person's own Telegram, SMS and email preferences still apply.{% if not email_delivery_configured %} Email is paused until a mail service is set up.{% endif %}</div>
+              <button type="submit" class="btn btn-sm btn-primary fw-semibold"><i class="bi bi-save me-1"></i> Save settings</button>
+            </form>
+          </div>
+          <div class="col-lg-5">
+            <div class="p-3 rounded-3 border h-100 d-flex flex-column">
+              <div class="mb-3">
+                <div class="fs-4 fw-bold">{{ weekly_recipient_count }}</div>
+                <small class="text-muted">admin{{ weekly_recipient_count|pluralize }} receive it (super admins and the Admin group)</small>
+              </div>
+              <small class="text-muted mb-3">Last sent: {% if system_setting.weekly_summary_last_run %}{{ system_setting.weekly_summary_last_run|date:"M d, Y H:i" }}{% else %}never{% endif %}</small>
+              <form method="post" action="{% url 'letters:admin_send_scheduled_now' 'weekly' %}" class="mt-auto">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-outline-primary fw-semibold" {% if not weekly_recipient_count %}disabled{% endif %}
+                        onclick="return confirm('Send summary now?');">
+                  <i class="bi bi-send me-1"></i> Send summary now
                 </button>
               </form>
             </div>

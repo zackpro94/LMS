@@ -200,7 +200,7 @@
       <!-- Advanced Filters Toggle -->
       <div class="d-flex align-items-center justify-content-between mt-3 pt-2 border-top">
         <button class="btn btn-link btn-sm px-0 text-decoration-none text-secondary d-inline-flex align-items-center gap-1" type="button"
-                data-bs-toggle="collapse" data-bs-target="#advanced-filters" aria-expanded="{% if request.GET.direction or request.GET.letter_type or request.GET.status or request.GET.category or request.GET.priority or request.GET.assigned_department or request.GET.date_from or request.GET.date_to or request.GET.eth_date_from or request.GET.eth_date_to %}true{% else %}false{% endif %}">
+                data-bs-toggle="collapse" data-bs-target="#advanced-filters" aria-expanded="{% if request.GET.direction or request.GET.letter_type or request.GET.status or request.GET.category or request.GET.priority or request.GET.assigned_department or request.GET.attachments or request.GET.date_from or request.GET.date_to or request.GET.eth_date_from or request.GET.eth_date_to %}true{% else %}false{% endif %}">
           <i class="bi bi-sliders2"></i>
           <span>Advanced Filters</span>
           <i class="bi bi-chevron-down small ms-1"></i>
@@ -220,7 +220,7 @@
       </div>
 
       <!-- Advanced Filters Drawer -->
-      <div class="collapse {% if request.GET.direction or request.GET.letter_type or request.GET.status or request.GET.category or request.GET.priority or request.GET.assigned_department or request.GET.date_from or request.GET.date_to or request.GET.eth_date_from or request.GET.eth_date_to %}show{% endif %}" id="advanced-filters">
+      <div class="collapse {% if request.GET.direction or request.GET.letter_type or request.GET.status or request.GET.category or request.GET.priority or request.GET.assigned_department or request.GET.attachments or request.GET.date_from or request.GET.date_to or request.GET.eth_date_from or request.GET.eth_date_to %}show{% endif %}" id="advanced-filters">
         <div class="row g-3 pt-3">
           {% if not is_outgoing_view and not is_incoming_view %}
           <div class="col-md-3 col-lg-2">
@@ -292,6 +292,15 @@
             </select>
           </div>
 
+          <div class="col-md-3 col-lg-2">
+            <label class="form-label small text-muted">Attachments</label>
+            <select name="attachments" class="form-select form-select-sm">
+              <option value="">Any</option>
+              <option value="without" {% if request.GET.attachments == 'without' %}selected{% endif %}>Without attachments</option>
+              <option value="with" {% if request.GET.attachments == 'with' %}selected{% endif %}>With attachments</option>
+            </select>
+          </div>
+
           <!-- Dual Calendar Date Range -->
           <div class="col-md-3 col-lg-3">
             <label class="form-label small text-muted">From Date (G.C.)</label>
@@ -313,7 +322,7 @@
       </div>
 
       <!-- Active Filter Badges -->
-      {% if request.GET.search or request.GET.direction or request.GET.letter_type or request.GET.status or request.GET.category or request.GET.priority or request.GET.assigned_department or request.GET.date_from or request.GET.date_to or request.GET.eth_date_from or request.GET.eth_date_to %}
+      {% if request.GET.search or request.GET.direction or request.GET.letter_type or request.GET.status or request.GET.category or request.GET.priority or request.GET.assigned_department or request.GET.attachments or request.GET.date_from or request.GET.date_to or request.GET.eth_date_from or request.GET.eth_date_to %}
       <div class="d-flex flex-wrap align-items-center gap-2 mt-3 pt-2 border-top">
         <span class="text-muted small me-1"><i class="bi bi-funnel-fill text-primary"></i> Active Filters:</span>
         {% if request.GET.search %}
@@ -324,6 +333,9 @@
         {% endif %}
         {% if request.GET.letter_type %}
           <span class="active-filter-pill">Type: {{ request.GET.letter_type }}</span>
+        {% endif %}
+        {% if request.GET.attachments %}
+          <span class="active-filter-pill">{% if request.GET.attachments == 'without' %}Without attachments{% else %}With attachments{% endif %}</span>
         {% endif %}
         {% if request.GET.status %}
           <span class="active-filter-pill">Status: {{ request.GET.status }}</span>

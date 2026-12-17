@@ -11,7 +11,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, Q
-from django.http import JsonResponse, HttpResponseRedirect, HttpResponse
+from django.http import JsonResponse, HttpResponseRedirect, HttpResponse, Http404
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -33,7 +33,7 @@ from .forms import (
     ActionLogForm, AttachmentForm, LetterForm, DepartmentForm, CategoryForm, StaffForm,
     IncomingLetterForm, OutgoingLetterForm, UserProfileForm, UserPreferencesForm, CustomPasswordChangeForm,
     OldArchiveIncomingForm, OldArchiveOutgoingForm, OldArchiveExcelImportForm,
-    ForwardLetterForm, AttachmentReminderSettingsForm,
+    ForwardLetterForm, AttachmentReminderSettingsForm, DueReminderSettingsForm, WeeklySummarySettingsForm,
 )
 from .models import (
     ActionLog, Attachment, AttachmentView, Department, Letter, Category, SavedSearch,
@@ -1633,6 +1633,12 @@ class AdminDashboardView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, Temp
             instance=ctx['system_setting'])
         ctx['reminder_preview'] = reminder_preview()
         ctx['email_delivery_configured'] = email_delivery_configured()
+        ctx['due_form'] = kwargs.get('due_form') or DueReminderSettingsForm(instance=ctx['system_setting'])
+        ctx['weekly_form'] = kwargs.get('weekly_form') or WeeklySummarySettingsForm(instance=ctx['system_setting'])
+        from .due_reminders import due_reminder_preview
+        from .weekly_summary import summary_recipients
+        ctx['due_preview'] = due_reminder_preview()
+        ctx['weekly_recipient_count'] = summary_recipients().count()
         return ctx
 
 
@@ -1651,6 +1657,52 @@ class AdminAttachmentReminderSettingsView(LoginRequiredMixin, SuperuserOrAdminRe
         view = AdminDashboardView()
         view.setup(request)
         return render(request, view.template_name, view.get_context_data(reminder_form=form))
+
+
+class AdminScheduleSettingsView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
+    """Save one of the scheduled-notification cards (due-date reminders or weekly summary)."""
+    FORMS = {
+        'due': (DueReminderSettingsForm, 'due_form', 'Due-date reminder settings saved.', 'due-reminders'),
+        'weekly': (WeeklySummarySettingsForm, 'weekly_form', 'Weekly summary settings saved.', 'weekly-summary'),
+    }
+
+    def post(self, request, kind):
+        if kind not in self.FORMS:
+            raise Http404
+        form_class, ctx_name, ok_message, anchor = self.FORMS[kind]
+        form = form_class(request.POST, instance=SystemSetting.get_settings())
+        if form.is_valid():
+            setting = form.save(commit=False)
+            setting.updated_by = request.user
+            setting.save()
+            messages.success(request, ok_message)
+            return redirect(reverse('letters:admin_dashboard') + f'#{anchor}')
+        messages.error(request, 'Please correct the highlighted settings.')
+        view = AdminDashboardView()
+        view.setup(request)
+        return render(request, view.template_name, view.get_context_data(**{ctx_name: form}))
+
+
+class AdminSendScheduledNowView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
+    """Send the due-date reminders or the weekly summary now."""
+    def post(self, request, kind):
+        if kind == 'due':
+            from .due_reminders import send_due_reminders
+            c = send_due_reminders()
+            if c['users']:
+                messages.success(request, f"Due-date reminders sent to {c['users']} {'person' if c['users'] == 1 else 'people'} about {c['letters']} "
+                                          f"letter(s) (Telegram {c['telegram']}, SMS {c['sms']}, email {c['email']}).")
+            else:
+                messages.info(request, 'Nobody to remind: no overdue or due-soon letters, '
+                                       'or everyone has already been reminded today.')
+            return redirect(reverse('letters:admin_dashboard') + '#due-reminders')
+        if kind == 'weekly':
+            from .weekly_summary import send_weekly_summary
+            c = send_weekly_summary()
+            messages.success(request, f"Weekly summary sent to {c['users']} admin(s) "
+                                      f"(Telegram {c['telegram']}, email {c['email']}).")
+            return redirect(reverse('letters:admin_dashboard') + '#weekly-summary')
+        raise Http404
 
 
 class AdminSendTestEmailView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
@@ -2480,6 +2532,8 @@ class NotificationAPIView(LoginRequiredMixin, View):
                 'letter_cc': 'bi-people',
                 'missing_attachment': 'bi-file-earmark-x',
                 'announcement': 'bi-megaphone-fill',
+                'due_reminder': 'bi-alarm',
+                'weekly_summary': 'bi-graph-up-arrow',
                 'status_changed': 'bi-arrow-repeat',
                 'action_added': 'bi-list-check',
                 'attachment_added': 'bi-paperclip',
@@ -2493,6 +2547,8 @@ class NotificationAPIView(LoginRequiredMixin, View):
                 'letter_cc': 'info',
                 'missing_attachment': 'danger',
                 'announcement': 'warning',
+                'due_reminder': 'danger',
+                'weekly_summary': 'primary',
                 'status_changed': 'info',
                 'action_added': 'success',
                 'attachment_added': 'warning',

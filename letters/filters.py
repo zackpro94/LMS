@@ -54,6 +54,20 @@ class LetterFilter(django_filters.FilterSet):
         widget=forms.TextInput(attrs={'placeholder': 'YYYY-MM-DD', 'class': 'form-control form-control-sm'}),
     )
 
+    attachments = django_filters.ChoiceFilter(
+        choices=[('with', 'With attachments'), ('without', 'Without attachments')],
+        empty_label='Any',
+        method='filter_attachments',
+        label='Attachments',
+    )
+
+    def filter_attachments(self, queryset, name, value):
+        if value == 'without':
+            return queryset.filter(attachments__isnull=True)
+        if value == 'with':
+            return queryset.filter(attachments__isnull=False).distinct()
+        return queryset
+
     def filter_eth_date_from(self, queryset, name, value):
         if value:
             try:
