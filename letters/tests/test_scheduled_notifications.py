@@ -354,3 +354,12 @@ class AjaxPaginationTests(TestCase):
                                {'search': 'R&D', 'ajax': '1'}, HTTP_X_REQUESTED_WITH='XMLHttpRequest').json()
         self.assertIn('href="?search=R%26D&amp;page=2"', data['table_html'])
         self.assertNotIn('ajax=', data['table_html'])
+
+
+class CustomDomainTests(TestCase):
+    def test_both_domains_are_served(self):
+        from django.conf import settings
+        for host in ('lms.pro.et', 'lms.com.et'):
+            self.assertIn(host, settings.ALLOWED_HOSTS)
+            self.assertIn(f'https://{host}', settings.CSRF_TRUSTED_ORIGINS)
+            self.assertEqual(self.client.get('/accounts/login/', HTTP_HOST=host).status_code, 200)
