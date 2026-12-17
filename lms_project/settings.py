@@ -37,11 +37,12 @@ if os.environ.get('RAILWAY_ENVIRONMENT'):
     # Add Railway domain to CSRF trusted origins
     CSRF_TRUSTED_ORIGINS = ['https://*.railway.app']
 
-# Add custom domain
-ALLOWED_HOSTS.append('lms.pro.et')
+# Custom domains
+CUSTOM_DOMAINS = ['lms.pro.et', 'lms.com.et']
+ALLOWED_HOSTS.extend(CUSTOM_DOMAINS)
 if 'CSRF_TRUSTED_ORIGINS' not in locals():
     CSRF_TRUSTED_ORIGINS = []
-CSRF_TRUSTED_ORIGINS.append('https://lms.pro.et')
+CSRF_TRUSTED_ORIGINS.extend(f'https://{d}' for d in CUSTOM_DOMAINS)
 
 # Push Notification Settings (VAPID)
 VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY')
