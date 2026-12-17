@@ -5,23 +5,31 @@ from django.core.mail import send_mail
 from django.template.loader import render_to_string
 from django.conf import settings
 from django.utils.html import strip_tags
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def send_notification_email(subject, template_name, context, recipient_email):
     """
-    Send a notification email using a template.
+    Send a notification email using a template. Returns True if it was handed
+    to the mail service. Failures are logged, never raised: a mail problem must
+    not break the page or job that triggered the email.
     """
-    html_message = render_to_string(f'emails/{template_name}.html', context)
-    plain_message = strip_tags(html_message)
-    
-    send_mail(
-        subject=subject,
-        message=plain_message,
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        recipient_list=[recipient_email],
-        html_message=html_message,
-        fail_silently=False
-    )
+    try:
+        html_message = render_to_string(f'emails/{template_name}.html', context)
+        send_mail(
+            subject=subject,
+            message=strip_tags(html_message),
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[recipient_email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+        return True
+    except Exception as e:
+        logger.error(f'Email "{subject}" to {recipient_email} failed: {e}')
+        return False
 
 
 def send_overdue_notification(letter):

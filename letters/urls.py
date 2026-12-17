@@ -63,6 +63,7 @@ urlpatterns = [
     path('admin-dashboard/', views.AdminDashboardView.as_view(), name='admin_dashboard'),
     path('admin-dashboard/settings/toggle-ai/', views.AdminToggleAISettingView.as_view(), name='admin_toggle_ai'),
     path('admin-dashboard/settings/attachment-reminders/', views.AdminAttachmentReminderSettingsView.as_view(), name='admin_attachment_reminders'),
+    path('admin-dashboard/settings/test-email/', views.AdminSendTestEmailView.as_view(), name='admin_send_test_email'),
     path('admin-dashboard/settings/attachment-reminders/send/', views.AdminSendAttachmentRemindersView.as_view(), name='admin_send_attachment_reminders'),
 
     # Admin department CRUD

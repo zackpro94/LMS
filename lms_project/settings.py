@@ -367,17 +367,28 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024
 # ---------------------------------------------------------------------------
 # Email Configuration
 # ---------------------------------------------------------------------------
-EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'  # For development
-DEFAULT_FROM_EMAIL = 'noreply@auctionethiopia.com'
+# Which way mail goes out depends on the variables set (e.g. on Railway):
+#   BREVO_API_KEY           -> Brevo's HTTPS API (works on every Railway plan)
+#   EMAIL_HOST (+ the rest) -> SMTP (Railway allows outbound SMTP on Pro and above)
+#   neither                 -> printed to the log only (nothing is delivered)
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'AE LMS <noreply@auctionethiopia.com>')
 SITE_URL = os.environ.get('SITE_URL', 'https://lms.pro.et')
+EMAIL_TIMEOUT = 10  # seconds; never let a slow mail server hang a page
 
-# For production, configure SMTP:
-# EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-# EMAIL_HOST = 'smtp.gmail.com'
-# EMAIL_PORT = 587
-# EMAIL_USE_TLS = True
-# EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER')
-# EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD')
+BREVO_API_KEY = os.environ.get('BREVO_API_KEY', '')
+EMAIL_HOST = os.environ.get('EMAIL_HOST', '')
+if BREVO_API_KEY:
+    EMAIL_BACKEND = 'letters.email_backends.BrevoEmailBackend'
+elif EMAIL_HOST:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+    EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+    EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+    EMAIL_USE_SSL = os.environ.get('EMAIL_USE_SSL', '').lower() in ('1', 'true', 'yes')
+    EMAIL_USE_TLS = not EMAIL_USE_SSL and os.environ.get('EMAIL_USE_TLS', 'true').lower() in ('1', 'true', 'yes')
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+
 
 # ---------------------------------------------------------------------------
 # Celery Configuration (for async email sending)
