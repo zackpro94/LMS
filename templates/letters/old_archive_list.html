@@ -249,6 +249,29 @@
         </div>
         {% endif %}
 
+        <!-- Registered By Filter -->
+        <div class="col-6 col-md-3 col-lg-2">
+          <label class="form-label small fw-semibold text-muted mb-1">Registered by</label>
+          <select name="created_by" class="form-select form-select-sm">
+            <option value="">Anyone</option>
+            {% for u in filter.filters.created_by.queryset %}
+            <option value="{{ u.pk }}" {% if request.GET.created_by == u.pk|stringformat:"d" %}selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- Assigned To Filter -->
+        <div class="col-6 col-md-3 col-lg-2">
+          <label class="form-label small fw-semibold text-muted mb-1">Assigned to</label>
+          <select name="assigned_person" class="form-select form-select-sm">
+            <option value="">Anyone</option>
+            <option value="null" {% if request.GET.assigned_person == 'null' %}selected{% endif %}>Not assigned</option>
+            {% for u in filter.filters.assigned_person.queryset %}
+            <option value="{{ u.pk }}" {% if request.GET.assigned_person == u.pk|stringformat:"d" %}selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
         <!-- Action Buttons -->
         <div class="col-12 col-md-auto ms-auto d-flex gap-2">
           <button type="submit" class="btn btn-sm btn-primary px-3">

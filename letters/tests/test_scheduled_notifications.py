@@ -296,3 +296,49 @@ class OverdueEmailTemplateTests(TestCase):
             'letter': letter, 'assigned_person': user, 'site_url': 'https://lms.example'})
         self.assertIn('IN/9', body)
         self.assertIn('https://lms.example' + letter.get_absolute_url(), body)
+
+
+class PeopleFilterTests(TestCase):
+    def setUp(self):
+        self.boss = User.objects.create_superuser('boss', 'boss@example.com', 'pass', first_name='Boss')
+        self.hana = User.objects.create_user('hana', '', 'pass', first_name='Hana', last_name='Bekele')
+        self.abel = User.objects.create_user('abel', '', 'pass')
+        self.by_hana_to_abel = _letter(self.hana, 'IN/1', assigned_person=self.abel)
+        self.by_hana_open = _letter(self.hana, 'IN/2')
+        self.by_abel_to_hana = _letter(self.abel, 'IN/3', assigned_person=self.hana)
+        self.archived = _letter(self.hana, 'IN/4', is_old_archive=True)
+        self.client.force_login(self.boss)
+
+    def _list(self, **params):
+        return self.client.get(reverse('letters:letter_list'), params)
+
+    def test_registered_by(self):
+        page = self._list(created_by=self.hana.pk)
+        self.assertEqual(set(page.context['letters']), {self.by_hana_to_abel, self.by_hana_open})
+        self.assertContains(page, 'Registered by: Hana Bekele')
+
+    def test_assigned_to(self):
+        page = self._list(assigned_person=self.hana.pk)
+        self.assertEqual(list(page.context['letters']), [self.by_abel_to_hana])
+        self.assertContains(page, 'Assigned to: Hana Bekele')
+
+    def test_not_assigned(self):
+        page = self._list(assigned_person='null')
+        self.assertEqual(list(page.context['letters']), [self.by_hana_open])
+        self.assertContains(page, '<span class="active-filter-pill">Not assigned</span>', html=True)
+
+    def test_combined(self):
+        page = self._list(created_by=self.hana.pk, assigned_person=self.abel.pk)
+        self.assertEqual(list(page.context['letters']), [self.by_hana_to_abel])
+
+    def test_dropdowns_list_active_staff(self):
+        self.abel.is_active = False
+        self.abel.save()
+        page = self._list()
+        self.assertContains(page, '>Hana Bekele</option>')
+        self.assertNotContains(page, '>abel</option>')
+
+    def test_old_archive(self):
+        page = self.client.get(reverse('letters:old_archive_incoming_list'), {'created_by': self.hana.pk})
+        self.assertEqual(list(page.context['letters']), [self.archived])
+        self.assertContains(page, 'name="assigned_person"')

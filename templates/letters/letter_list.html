@@ -200,7 +200,7 @@
       <!-- Advanced Filters Toggle -->
       <div class="d-flex align-items-center justify-content-between mt-3 pt-2 border-top">
         <button class="btn btn-link btn-sm px-0 text-decoration-none text-secondary d-inline-flex align-items-center gap-1" type="button"
-                data-bs-toggle="collapse" data-bs-target="#advanced-filters" aria-expanded="{% if request.GET.direction or request.GET.letter_type or request.GET.status or request.GET.category or request.GET.priority or request.GET.assigned_department or request.GET.attachments or request.GET.date_from or request.GET.date_to or request.GET.eth_date_from or request.GET.eth_date_to %}true{% else %}false{% endif %}">
+                data-bs-toggle="collapse" data-bs-target="#advanced-filters" aria-expanded="{% if request.GET.direction or request.GET.letter_type or request.GET.status or request.GET.category or request.GET.priority or request.GET.assigned_department or request.GET.created_by or request.GET.assigned_person or request.GET.attachments or request.GET.date_from or request.GET.date_to or request.GET.eth_date_from or request.GET.eth_date_to %}true{% else %}false{% endif %}">
           <i class="bi bi-sliders2"></i>
           <span>Advanced Filters</span>
           <i class="bi bi-chevron-down small ms-1"></i>
@@ -220,7 +220,7 @@
       </div>
 
       <!-- Advanced Filters Drawer -->
-      <div class="collapse {% if request.GET.direction or request.GET.letter_type or request.GET.status or request.GET.category or request.GET.priority or request.GET.assigned_department or request.GET.attachments or request.GET.date_from or request.GET.date_to or request.GET.eth_date_from or request.GET.eth_date_to %}show{% endif %}" id="advanced-filters">
+      <div class="collapse {% if request.GET.direction or request.GET.letter_type or request.GET.status or request.GET.category or request.GET.priority or request.GET.assigned_department or request.GET.created_by or request.GET.assigned_person or request.GET.attachments or request.GET.date_from or request.GET.date_to or request.GET.eth_date_from or request.GET.eth_date_to %}show{% endif %}" id="advanced-filters">
         <div class="row g-3 pt-3">
           {% if not is_outgoing_view and not is_incoming_view %}
           <div class="col-md-3 col-lg-2">
@@ -293,6 +293,27 @@
           </div>
 
           <div class="col-md-3 col-lg-2">
+            <label class="form-label small text-muted">Registered by</label>
+            <select name="created_by" class="form-select form-select-sm">
+              <option value="">Anyone</option>
+              {% for u in filter.filters.created_by.queryset %}
+              <option value="{{ u.pk }}" {% if request.GET.created_by == u.pk|stringformat:"d" %}selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="col-md-3 col-lg-2">
+            <label class="form-label small text-muted">Assigned to</label>
+            <select name="assigned_person" class="form-select form-select-sm">
+              <option value="">Anyone</option>
+              <option value="null" {% if request.GET.assigned_person == 'null' %}selected{% endif %}>Not assigned</option>
+              {% for u in filter.filters.assigned_person.queryset %}
+              <option value="{{ u.pk }}" {% if request.GET.assigned_person == u.pk|stringformat:"d" %}selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="col-md-3 col-lg-2">
             <label class="form-label small text-muted">Attachments</label>
             <select name="attachments" class="form-select form-select-sm">
               <option value="">Any</option>
@@ -322,7 +343,7 @@
       </div>
 
       <!-- Active Filter Badges -->
-      {% if request.GET.search or request.GET.direction or request.GET.letter_type or request.GET.status or request.GET.category or request.GET.priority or request.GET.assigned_department or request.GET.attachments or request.GET.date_from or request.GET.date_to or request.GET.eth_date_from or request.GET.eth_date_to %}
+      {% if request.GET.search or request.GET.direction or request.GET.letter_type or request.GET.status or request.GET.category or request.GET.priority or request.GET.assigned_department or request.GET.created_by or request.GET.assigned_person or request.GET.attachments or request.GET.date_from or request.GET.date_to or request.GET.eth_date_from or request.GET.eth_date_to %}
       <div class="d-flex flex-wrap align-items-center gap-2 mt-3 pt-2 border-top">
         <span class="text-muted small me-1"><i class="bi bi-funnel-fill text-primary"></i> Active Filters:</span>
         {% if request.GET.search %}
@@ -333,6 +354,14 @@
         {% endif %}
         {% if request.GET.letter_type %}
           <span class="active-filter-pill">Type: {{ request.GET.letter_type }}</span>
+        {% endif %}
+        {% if request.GET.created_by %}
+          {% for u in filter.filters.created_by.queryset %}{% if request.GET.created_by == u.pk|stringformat:"d" %}<span class="active-filter-pill">Registered by: {{ u.get_full_name|default:u.username }}</span>{% endif %}{% endfor %}
+        {% endif %}
+        {% if request.GET.assigned_person %}
+          {% if request.GET.assigned_person == 'null' %}<span class="active-filter-pill">Not assigned</span>{% else %}
+          {% for u in filter.filters.assigned_person.queryset %}{% if request.GET.assigned_person == u.pk|stringformat:"d" %}<span class="active-filter-pill">Assigned to: {{ u.get_full_name|default:u.username }}</span>{% endif %}{% endfor %}
+          {% endif %}
         {% endif %}
         {% if request.GET.attachments %}
           <span class="active-filter-pill">{% if request.GET.attachments == 'without' %}Without attachments{% else %}With attachments{% endif %}</span>
