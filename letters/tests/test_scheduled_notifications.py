@@ -342,3 +342,15 @@ class PeopleFilterTests(TestCase):
         page = self.client.get(reverse('letters:old_archive_incoming_list'), {'created_by': self.hana.pk})
         self.assertEqual(list(page.context['letters']), [self.archived])
         self.assertContains(page, 'name="assigned_person"')
+
+
+class AjaxPaginationTests(TestCase):
+    def test_page_links_drop_ajax_flag_and_encode_values(self):
+        boss = User.objects.create_superuser('boss', 'boss@example.com', 'pass')
+        for i in range(25):
+            _letter(boss, f'IN/{i}', subject='R&D budget')
+        self.client.force_login(boss)
+        data = self.client.get(reverse('letters:letter_list'),
+                               {'search': 'R&D', 'ajax': '1'}, HTTP_X_REQUESTED_WITH='XMLHttpRequest').json()
+        self.assertIn('href="?search=R%26D&amp;page=2"', data['table_html'])
+        self.assertNotIn('ajax=', data['table_html'])
