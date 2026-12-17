@@ -28,6 +28,18 @@ def _site_url():
     return getattr(settings, 'SITE_URL', 'https://lms.pro.et').rstrip('/')
 
 
+# Backends that print or discard mail instead of delivering it.
+NON_DELIVERING_EMAIL_BACKENDS = {
+    'django.core.mail.backends.console.EmailBackend',
+    'django.core.mail.backends.dummy.EmailBackend',
+}
+
+
+def email_delivery_configured():
+    """False until a real mail server (SMTP) is set up; email reminders wait until then."""
+    return getattr(settings, 'EMAIL_BACKEND', '') not in NON_DELIVERING_EMAIL_BACKENDS
+
+
 def _start_of_day(day):
     return timezone.make_aware(datetime.datetime.combine(day, datetime.time.min))
 
@@ -186,7 +198,8 @@ def send_missing_attachment_reminders(today=None, log=None):
         (name, send) for name, send, on in (
             ('telegram', lambda u, ls: _send_telegram(u, ls, today), config.attachment_reminder_telegram),
             ('sms', lambda u, ls: _send_sms(u, ls), config.attachment_reminder_sms),
-            ('email', lambda u, ls: _send_email(u, ls, today), config.attachment_reminder_email),
+            ('email', lambda u, ls: _send_email(u, ls, today),
+             config.attachment_reminder_email and email_delivery_configured()),
         ) if on
     ]
 

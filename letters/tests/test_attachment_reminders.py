@@ -199,3 +199,15 @@ class AttachmentReminderSettingsTests(ReminderTestBase):
         resp = self.client.post(reverse('letters:admin_send_attachment_reminders'))
         self.assertIn(resp.status_code, (302, 403))
         self.assertFalse(Notification.objects.exists())
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.console.EmailBackend')
+    def test_email_paused_without_smtp(self, push, tg, sms):
+        _letter(self.hana, 'IN/1')
+        with patch('letters.email_utils.send_notification_email') as send_email:
+            counts = send_missing_attachment_reminders()
+        send_email.assert_not_called()
+        self.assertEqual(counts['email'], 0)
+        self.assertEqual(counts['sms'], 1)  # other channels unaffected
+        admin = User.objects.create_superuser('boss2', 'b@example.com', 'pass')
+        self.client.force_login(admin)
+        self.assertContains(self.client.get(reverse('letters:admin_dashboard')), 'Email is paused')

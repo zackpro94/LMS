@@ -39,7 +39,9 @@ from .models import (
     ActionLog, Attachment, AttachmentView, Department, Letter, Category, SavedSearch,
     UserProfile, Notification, PushSubscription, SystemSetting, CustomSMSLog,
 )
-from .attachment_reminders import reminder_preview, send_missing_attachment_reminders
+from .attachment_reminders import (
+    email_delivery_configured, reminder_preview, send_missing_attachment_reminders,
+)
 from django.core.files.base import ContentFile
 from .permissions import (
     user_can_close, user_can_view_all_letters, user_can_view_letter, user_can_view_attachment_logs,
@@ -1629,6 +1631,7 @@ class AdminDashboardView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, Temp
         ctx['reminder_form'] = kwargs.get('reminder_form') or AttachmentReminderSettingsForm(
             instance=ctx['system_setting'])
         ctx['reminder_preview'] = reminder_preview()
+        ctx['email_delivery_configured'] = email_delivery_configured()
         return ctx
 
 
