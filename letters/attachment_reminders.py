@@ -171,7 +171,7 @@ def _send_email(user, letters, today):
     profile = getattr(user, 'profile', None)
     if not user.email or (profile and not profile.email_notifications):
         return False
-    send_notification_email(
+    return send_notification_email(
         subject=f'AE LMS: {_title(letters)}',
         template_name='missing_attachment_reminder',
         context={
@@ -182,7 +182,6 @@ def _send_email(user, letters, today):
         },
         recipient_email=user.email,
     )
-    return True
 
 
 def send_missing_attachment_reminders(today=None, log=None):

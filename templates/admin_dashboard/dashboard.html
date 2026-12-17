@@ -352,6 +352,8 @@
               </div>
               {% if not email_delivery_configured %}
               <div class="form-text text-warning-emphasis mb-1"><i class="bi bi-exclamation-triangle me-1"></i>Email is paused: no mail server (SMTP) is set up yet. It starts automatically once one is configured.</div>
+              {% else %}
+              <div class="form-text mb-1"><i class="bi bi-envelope-check me-1"></i>Mail server connected. <button type="submit" form="testEmailForm" class="btn btn-link btn-sm p-0 align-baseline">Send me a test email</button></div>
               {% endif %}
               <div class="form-text mb-3">Each person's own Telegram, SMS and email preferences still apply. In-app is always on.</div>
 
@@ -375,6 +377,7 @@
                 Last sent:
                 {% if system_setting.attachment_reminder_last_run %}{{ system_setting.attachment_reminder_last_run|date:"M d, Y H:i" }}{% else %}never{% endif %}
               </small>
+              <form method="post" action="{% url 'letters:admin_send_test_email' %}" id="testEmailForm" class="d-none">{% csrf_token %}</form>
               <form method="post" action="{% url 'letters:admin_send_attachment_reminders' %}" class="mt-auto">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-sm btn-outline-danger fw-semibold" {% if not reminder_preview.users %}disabled{% endif %}

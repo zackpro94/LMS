@@ -1652,6 +1652,24 @@ class AdminAttachmentReminderSettingsView(LoginRequiredMixin, SuperuserOrAdminRe
         return render(request, view.template_name, view.get_context_data(reminder_form=form))
 
 
+class AdminSendTestEmailView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
+    """Send a test email to the signed-in admin to confirm mail delivery works."""
+    def post(self, request, *args, **kwargs):
+        from .email_utils import send_notification_email
+        if not request.user.email:
+            messages.error(request, 'Add an email address to your profile first.')
+        elif send_notification_email(
+            subject='AE LMS: test email',
+            template_name='test_email',
+            context={'user': request.user, 'site_url': getattr(settings, 'SITE_URL', 'https://lms.pro.et')},
+            recipient_email=request.user.email,
+        ):
+            messages.success(request, f'Test email sent to {request.user.email}. Check the inbox (and spam folder).')
+        else:
+            messages.error(request, 'The test email could not be sent. The server log has the reason.')
+        return redirect(reverse('letters:admin_dashboard') + '#attachment-reminders')
+
+
 class AdminSendAttachmentRemindersView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
     """Send today's missing-attachment reminders now (people already reminded today are skipped)."""
     def post(self, request, *args, **kwargs):
