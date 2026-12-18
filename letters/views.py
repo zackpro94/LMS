@@ -2446,9 +2446,20 @@ class NotificationListView(LoginRequiredMixin, ListView):
     
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['unread_count'] = Notification.objects.filter(
-            recipient=self.request.user, is_read=False
-        ).count()
+        from .notification_styles import style_for
+        mine = Notification.objects.filter(recipient=self.request.user)
+        context['unread_count'] = mine.filter(is_read=False).count()
+        context['total_count'] = mine.count()
+        context['read_count'] = context['total_count'] - context['unread_count']
+        labels = dict(Notification.NOTIFICATION_TYPES)
+        type_counts = []
+        for row in (mine.values('notification_type')
+                    .annotate(total=Count('id'), unread=Count('id', filter=Q(is_read=False)))
+                    .order_by('-total')):
+            icon, color = style_for(row['notification_type'])
+            type_counts.append({**row, 'icon': icon, 'color': color,
+                                'label': labels.get(row['notification_type'], row['notification_type'])})
+        context['type_counts'] = type_counts
         
         # Add filter context
         context['current_type'] = self.request.GET.get('type', '')
@@ -2501,77 +2512,61 @@ class NotificationDeleteView(LoginRequiredMixin, View):
         return JsonResponse({'success': True})
 
 
-class NotificationAPIView(LoginRequiredMixin, View):
-    """API endpoint for loading notifications via AJAX."""
-    def get(self, request):
-        notifications = Notification.objects.filter(
-            recipient=request.user
-        ).select_related('related_letter')[:10]
-        
-        notification_data = []
-        for notification in notifications:
-            # Calculate time ago
-            from datetime import timedelta
-            time_diff = timezone.now() - notification.created_at
-            
-            if time_diff < timedelta(minutes=1):
-                time_ago = 'Just now'
-            elif time_diff < timedelta(hours=1):
-                time_ago = f'{int(time_diff.total_seconds() / 60)} min ago'
-            elif time_diff < timedelta(days=1):
-                time_ago = f'{int(time_diff.total_seconds() / 3600)} hours ago'
+class NotificationOpenView(LoginRequiredMixin, View):
+    """Open a notification: mark it read and go to the letter or page it is about."""
+    def get(self, request, pk):
+        notification = get_object_or_404(Notification, pk=pk, recipient=request.user)
+        notification.mark_as_read()
+        return redirect(notification.get_target_url())
+
+
+class NotificationBulkView(LoginRequiredMixin, View):
+    """Mark several notifications read or unread, delete them, or clear all read ones."""
+    ACTIONS = ('read', 'unread', 'delete', 'delete_read')
+
+    def post(self, request):
+        try:
+            data = json.loads(request.body or b'{}') if request.content_type == 'application/json' else request.POST
+        except ValueError:
+            return JsonResponse({'success': False, 'error': 'Invalid request'}, status=400)
+        action = data.get('action')
+        if action not in self.ACTIONS:
+            return JsonResponse({'success': False, 'error': 'Unknown action'}, status=400)
+
+        mine = Notification.objects.filter(recipient=request.user)
+        if action == 'delete_read':
+            count, _ = mine.filter(is_read=True).delete()
+        else:
+            ids = data.getlist('ids') if hasattr(data, 'getlist') else data.get('ids', [])
+            try:
+                ids = [int(i) for i in ids]
+            except (TypeError, ValueError):
+                return JsonResponse({'success': False, 'error': 'Invalid ids'}, status=400)
+            selected = mine.filter(pk__in=ids)
+            if action == 'read':
+                count = selected.filter(is_read=False).update(is_read=True, read_at=timezone.now())
+            elif action == 'unread':
+                count = selected.filter(is_read=True).update(is_read=False, read_at=None)
             else:
-                time_ago = f'{time_diff.days} days ago'
-            
-            # Get icon based on notification type
-            icon_map = {
-                'letter_assigned': 'bi-envelope',
-                'letter_forwarded': 'bi-forward-fill',
-                'letter_cc': 'bi-people',
-                'missing_attachment': 'bi-file-earmark-x',
-                'announcement': 'bi-megaphone-fill',
-                'due_reminder': 'bi-alarm',
-                'weekly_summary': 'bi-graph-up-arrow',
-                'status_changed': 'bi-arrow-repeat',
-                'action_added': 'bi-list-check',
-                'attachment_added': 'bi-paperclip',
-                'overdue_warning': 'bi-exclamation-triangle',
-                'comment_added': 'bi-chat',
-            }
-            
-            color_map = {
-                'letter_assigned': 'primary',
-                'letter_forwarded': 'primary',
-                'letter_cc': 'info',
-                'missing_attachment': 'danger',
-                'announcement': 'warning',
-                'due_reminder': 'danger',
-                'weekly_summary': 'primary',
-                'status_changed': 'info',
-                'action_added': 'success',
-                'attachment_added': 'warning',
-                'overdue_warning': 'danger',
-                'comment_added': 'secondary',
-            }
-            
-            notification_data.append({
-                'id': notification.id,
-                'title': notification.title,
-                'message': notification.message,
-                'is_read': notification.is_read,
-                'time_ago': time_ago,
-                'icon': icon_map.get(notification.notification_type, 'bi-bell'),
-                'color': color_map.get(notification.notification_type, 'primary'),
-                'url': notification.related_letter.get_absolute_url() if notification.related_letter else '#',
-            })
-        
-        unread_count = Notification.objects.filter(
-            recipient=request.user, is_read=False
-        ).count()
-        
+                count, _ = selected.delete()
+        unread = Notification.objects.filter(recipient=request.user, is_read=False).count()
+        return JsonResponse({'success': True, 'count': count, 'unread_count': unread})
+
+
+class NotificationAPIView(LoginRequiredMixin, View):
+    """Latest notifications for the bell menu (?filter=unread for unread only)."""
+    LIMIT = 15
+
+    def get(self, request):
+        mine = Notification.objects.filter(recipient=request.user)
+        shown = mine.filter(is_read=False) if request.GET.get('filter') == 'unread' else mine
+        from .notification_styles import notification_payload
+        now = timezone.now()
         return JsonResponse({
-            'notifications': notification_data,
-            'unread_count': unread_count,
+            'notifications': [notification_payload(n, now)
+                              for n in shown.select_related('related_letter')[:self.LIMIT]],
+            'unread_count': mine.filter(is_read=False).count(),
+            'total_count': mine.count(),
         })
 
 

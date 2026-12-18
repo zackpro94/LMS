@@ -110,16 +110,12 @@ def send_notification_to_user(notification):
     try:
         group_name = f"user_{notification.recipient.id}"
         
-        notification_data = {
-            'id': notification.id,
-            'title': notification.title,
-            'message': notification.message,
-            'notification_type': notification.notification_type,
-            'is_read': notification.is_read,
-            'created_at': notification.created_at.isoformat(),
-            'related_letter_id': notification.related_letter.id if notification.related_letter else None,
-        }
-        
+        from .notification_styles import notification_payload
+        notification_data = notification_payload(notification)
+        # Kept for older open pages
+        notification_data['related_letter_id'] = notification.related_letter_id
+        notification_data['notification_type'] = notification.notification_type
+
         async_to_sync(channel_layer.group_send)(
             group_name,
             {
