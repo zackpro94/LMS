@@ -54,22 +54,9 @@ class WebSocketClient {
     }
 
     handleNotification(notification) {
-        // Update notification bell
-        const notificationBell = document.querySelector('.notification-bell');
-        if (notificationBell) {
-            const badge = notificationBell.querySelector('.badge');
-            if (badge) {
-                const currentCount = parseInt(badge.textContent) || 0;
-                badge.textContent = currentCount + 1;
-                badge.classList.remove('d-none');
-            }
-        }
-
-        // Show toast notification
-        this.showToast(notification.title, notification.message, notification.related_letter_id);
-        
-        // Play notification sound
-        this.playNotificationSound();
+        // Let the bell menu (static/js/notifications.js) refresh its count, list and sound
+        document.dispatchEvent(new CustomEvent('lms:notification', { detail: notification }));
+        this.showToast(notification);
     }
 
     handleLetterUpdate(letter) {
@@ -80,67 +67,58 @@ class WebSocketClient {
         }
     }
 
-    showToast(title, message, letterId) {
-        // Check if toast container exists
-        let container = document.querySelector('.toast-container');
+    showToast(notification) {
+        let container = document.querySelector('.notif-toast-container');
         if (!container) {
             container = document.createElement('div');
-            container.className = 'toast-container position-fixed bottom-0 end-0 p-3';
+            container.className = 'toast-container notif-toast-container position-fixed bottom-0 end-0 p-3';
             document.body.appendChild(container);
         }
+        // Keep at most three pop-ups on screen
+        while (container.children.length >= 3) {
+            container.firstElementChild.remove();
+        }
 
-        const toastId = 'toast-' + Date.now();
-        const toastHtml = `
-            <div id="${toastId}" class="toast" role="alert" aria-live="assertive" aria-atomic="true">
-                <div class="toast-header">
-                    <strong class="me-auto" data-toast-title></strong>
-                    <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Close"></button>
+        const color = /^[a-z]+$/.test(notification.color || '') ? notification.color : 'primary';
+        const icon = /^bi-[\w-]+$/.test(notification.icon || '') ? notification.icon : 'bi-bell';
+        const toast = document.createElement('div');
+        toast.className = 'toast notif-toast';
+        toast.setAttribute('role', 'alert');
+        toast.setAttribute('aria-live', 'assertive');
+        toast.setAttribute('aria-atomic', 'true');
+        toast.innerHTML = `
+            <div class="d-flex gap-3 p-3">
+                <div class="notif-item-icon bg-${color}-subtle text-${color}"><i class="bi ${icon}"></i></div>
+                <div class="flex-grow-1 min-w-0">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <strong class="notif-toast-title" data-title></strong>
+                        <button type="button" class="btn-close btn-close-sm" data-bs-dismiss="toast" aria-label="Close"></button>
+                    </div>
+                    <div class="notif-toast-message" data-message></div>
+                    <div class="d-flex align-items-center justify-content-between mt-2 gap-2">
+                        <small class="text-muted" data-meta></small>
+                        <a class="btn btn-sm btn-primary py-0 px-2" data-open>Open</a>
+                    </div>
                 </div>
-                <div class="toast-body">
-                    <div data-toast-message style="white-space: pre-line;"></div>
-                </div>
-            </div>
-        `;
-
-        container.insertAdjacentHTML('beforeend', toastHtml);
-        const toastElement = document.getElementById(toastId);
+            </div>`;
         // Plain text only: titles and messages carry user-typed notes and subjects.
-        toastElement.querySelector('[data-toast-title]').textContent = title || '';
-        toastElement.querySelector('[data-toast-message]').textContent = message || '';
-        if (letterId) {
-            const link = document.createElement('a');
-            link.href = `/letters/${encodeURIComponent(letterId)}/`;
-            link.className = 'btn btn-sm btn-primary mt-2';
-            link.textContent = 'View letter';
-            toastElement.querySelector('.toast-body').appendChild(link);
+        toast.querySelector('[data-title]').textContent = notification.title || '';
+        toast.querySelector('[data-message]').textContent = notification.message || '';
+        toast.querySelector('[data-meta]').textContent =
+            [notification.type_label, notification.letter_ref].filter(Boolean).join(' · ');
+        const open = toast.querySelector('[data-open]');
+        if (notification.url) {
+            open.href = notification.url;
+        } else if (notification.related_letter_id) {
+            open.href = `/letters/${encodeURIComponent(notification.related_letter_id)}/`;
+        } else {
+            open.remove();
         }
-        const toast = new bootstrap.Toast(toastElement);
-        toast.show();
+        container.appendChild(toast);
 
-        // Remove toast after it's hidden
-        toastElement.addEventListener('hidden.bs.toast', () => {
-            toastElement.remove();
-        });
-    }
-
-    playNotificationSound() {
-        // Check if sound is enabled
-        const soundEnabled = localStorage.getItem('soundNotificationsEnabled') === 'true';
-        if (soundEnabled) {
-            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-            const oscillator = audioContext.createOscillator();
-            const gainNode = audioContext.createGain();
-            
-            oscillator.connect(gainNode);
-            gainNode.connect(audioContext.destination);
-            
-            oscillator.frequency.value = 800;
-            oscillator.type = 'sine';
-            gainNode.gain.value = 0.1;
-            
-            oscillator.start();
-            oscillator.stop(audioContext.currentTime + 0.2);
-        }
+        const bsToast = new bootstrap.Toast(toast, { delay: 8000 });
+        toast.addEventListener('hidden.bs.toast', () => toast.remove());
+        bsToast.show();
     }
 
     disconnect() {

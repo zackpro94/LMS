@@ -644,6 +644,32 @@ class Notification(models.Model):
     def __str__(self):
         return f'{self.title} - {self.recipient.username}'
     
+    @property
+    def icon(self):
+        from .notification_styles import style_for
+        return style_for(self.notification_type)[0]
+
+    @property
+    def color(self):
+        from .notification_styles import style_for
+        return style_for(self.notification_type)[1]
+
+    def get_target_url(self):
+        """Where opening this notification should take the person."""
+        from django.urls import reverse
+        from .notification_styles import is_digest
+
+        digest = is_digest(self.message)
+        if self.notification_type == 'missing_attachment' and (digest or not self.related_letter_id):
+            return f"{reverse('letters:letter_list')}?attachments=without&created_by={self.recipient_id}"
+        if self.notification_type == 'due_reminder' and (digest or not self.related_letter_id):
+            return reverse('letters:overdue_letters')
+        if self.notification_type == 'weekly_summary':
+            return reverse('letters:reports')
+        if self.related_letter_id:
+            return reverse('letters:letter_detail', args=[self.related_letter_id])
+        return reverse('letters:notification_detail', args=[self.pk])
+
     def mark_as_read(self):
         """Mark notification as read."""
         if not self.is_read:

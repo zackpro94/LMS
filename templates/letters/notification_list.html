@@ -1,318 +1,188 @@
 {% extends 'base.html' %}
-
+{% load lms_tags %}
 {% block title %}Notifications{% endblock %}
 {% block page_title %}Notifications{% endblock %}
-
 {% block content %}
-<div class="row">
+<div class="row g-4">
   <div class="col-lg-8">
-    <div class="card shadow-sm">
-      <div class="card-header bg-transparent">
-        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-          <div>
-            <h5 class="card-title mb-0">All Notifications</h5>
-            <p class="text-muted small mb-0">{{ unread_count }} unread</p>
-          </div>
-          <div class="d-flex gap-2 align-items-center">
-            {% if unread_count > 0 %}
-            <button class="btn btn-sm btn-outline-primary" id="markAllReadBtn">Mark all as read</button>
-            {% endif %}
-          </div>
+    <div class="card card-glass shadow-sm border-0 overflow-hidden">
+      <div class="card-header bg-transparent py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+          <h5 class="mb-0 fw-bold">Notifications</h5>
+          <small class="text-muted">{{ unread_count }} unread of {{ total_count }}</small>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          {% if unread_count %}
+          <button type="button" class="btn btn-sm btn-outline-primary" id="markAllPageBtn"><i class="bi bi-check2-all me-1"></i>Mark all as read</button>
+          {% endif %}
+          {% if read_count %}
+          <button type="button" class="btn btn-sm btn-outline-danger" id="deleteReadBtn"><i class="bi bi-trash me-1"></i>Delete read ({{ read_count }})</button>
+          {% endif %}
         </div>
       </div>
-      
+
       <!-- Filters -->
-      <div class="border-top p-3 bg-light">
-        <div class="row g-2 align-items-end">
-          <div class="col-md-3">
-            <label class="form-label small mb-1">Type</label>
-            <select class="form-select form-select-sm" id="typeFilter" onchange="applyFilters()">
-              <option value="">All Types</option>
-              {% for type_value, type_label in notification_types %}
-              <option value="{{ type_value }}" {% if current_type == type_value %}selected{% endif %}>{{ type_label }}</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div class="col-md-3">
-            <label class="form-label small mb-1">Status</label>
-            <select class="form-select form-select-sm" id="readFilter" onchange="applyFilters()">
-              <option value="">All Status</option>
-              <option value="unread" {% if current_read == 'unread' %}selected{% endif %}>Unread</option>
-              <option value="read" {% if current_read == 'read' %}selected{% endif %}>Read</option>
-            </select>
-          </div>
-          <div class="col-md-3">
-            <label class="form-label small mb-1">Group By</label>
-            <select class="form-select form-select-sm" id="groupFilter" onchange="applyFilters()">
-              <option value="">None</option>
-              <option value="letter" {% if current_group == 'letter' %}selected{% endif %}>Letter</option>
-            </select>
-          </div>
-          <div class="col-md-3">
-            <button class="btn btn-sm btn-outline-secondary w-100" onclick="clearFilters()">
-              <i class="bi bi-x-circle me-1"></i>Clear
-            </button>
-          </div>
+      <div class="px-3 pt-2 pb-3 border-bottom d-flex flex-wrap align-items-center gap-2">
+        <ul class="nav nav-pills nav-sm gap-1 me-auto">
+          <li class="nav-item"><a class="nav-link py-1 px-3 {% if current_read != 'unread' and current_read != 'read' %}active{% endif %}" href="?{% if current_type %}type={{ current_type }}{% endif %}">All</a></li>
+          <li class="nav-item"><a class="nav-link py-1 px-3 {% if current_read == 'unread' %}active{% endif %}" href="?read=unread{% if current_type %}&amp;type={{ current_type }}{% endif %}">Unread{% if unread_count %} <span class="badge bg-danger ms-1">{{ unread_count }}</span>{% endif %}</a></li>
+          <li class="nav-item"><a class="nav-link py-1 px-3 {% if current_read == 'read' %}active{% endif %}" href="?read=read{% if current_type %}&amp;type={{ current_type }}{% endif %}">Read</a></li>
+        </ul>
+        <select class="form-select form-select-sm w-auto" id="typeFilter" aria-label="Type">
+          <option value="">All types</option>
+          {% for type_value, type_label in notification_types %}
+          <option value="{{ type_value }}" {% if current_type == type_value %}selected{% endif %}>{{ type_label }}</option>
+          {% endfor %}
+        </select>
+        <select class="form-select form-select-sm w-auto" id="groupFilter" aria-label="Group by">
+          <option value="">Group by day</option>
+          <option value="letter" {% if current_group == 'letter' %}selected{% endif %}>Group by letter</option>
+        </select>
+      </div>
+
+      <!-- Bulk actions for selected notifications -->
+      <div class="notif-bulk-bar" id="bulkBar">
+        <div class="d-flex align-items-center gap-2">
+          <input class="form-check-input mt-0" type="checkbox" id="selectAllNotifs" aria-label="Select all">
+          <span class="small fw-semibold"><span id="selectedCount">0</span> selected</span>
+        </div>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-sm btn-light" data-bulk="read"><i class="bi bi-check2 me-1"></i>Mark read</button>
+          <button type="button" class="btn btn-sm btn-light" data-bulk="unread"><i class="bi bi-envelope me-1"></i>Mark unread</button>
+          <button type="button" class="btn btn-sm btn-danger" data-bulk="delete"><i class="bi bi-trash me-1"></i>Delete</button>
         </div>
       </div>
-      
-      <div class="card-body p-0">
+
+      <div id="notifPageList">
         {% if notifications %}
-          <div class="notification-list">
-            {% if group_by_letter %}
-              {% for letter_id, letter_notifications in grouped_data.items %}
+          {% if group_by_letter %}
+            {% for letter_id, letter_notifications in grouped_data.items %}
+              <div class="notif-day">
                 {% if letter_id %}
-                  <div class="notification-group-header p-2 bg-light border-bottom">
-                    <small class="fw-semibold text-muted">
-                      <i class="bi bi-file-text me-1"></i>
-                      {{ letter_notifications.0.related_letter.reference_no }} - {{ letter_notifications.0.related_letter.subject|truncatewords:5 }}
-                      <span class="badge bg-secondary ms-2">{{ letter_notifications|length }} notifications</span>
-                    </small>
-                  </div>
+                  <i class="bi bi-file-text me-1"></i>{{ letter_notifications.0.related_letter.reference_no }} · {{ letter_notifications.0.related_letter.subject|truncatewords:6 }}
                 {% else %}
-                  <div class="notification-group-header p-2 bg-light border-bottom">
-                    <small class="fw-semibold text-muted">
-                      <i class="bi bi-bell me-1"></i>General Notifications
-                      <span class="badge bg-secondary ms-2">{{ letter_notifications|length }}</span>
-                    </small>
-                  </div>
+                  <i class="bi bi-bell me-1"></i>General
                 {% endif %}
-                {% for notification in letter_notifications %}
-                <a href="{% url 'letters:notification_detail' notification.id %}" 
-                   class="notification-item d-flex gap-3 p-3 {% if not notification.is_read %}bg-light{% endif %}"
-                   data-id="{{ notification.id }}">
-                  <div class="notification-icon">
-                    {% include 'letters/includes/notification_icon.html' %}
-                  </div>
-                  <div class="flex-grow-1">
-                    <div class="fw-semibold">{{ notification.title }}</div>
-                    <div class="text-muted small">{{ notification.message }}</div>
-                    <div class="text-muted small" style="font-size: 0.75rem;">
-                      {{ notification.created_at|timesince }} ago
-                    </div>
-                  </div>
-                  <div class="d-flex flex-column align-items-center gap-1">
-                    {% if not notification.is_read %}
-                    <div class="notification-dot"></div>
-                    {% endif %}
-                    <button class="btn btn-sm btn-link text-muted p-0 delete-notification-btn" 
-                            data-id="{{ notification.id }}" 
-                            onclick="event.stopPropagation(); deleteNotification({{ notification.id }})"
-                            title="Delete notification">
-                      <i class="bi bi-trash"></i>
-                    </button>
-                  </div>
-                </a>
-                {% endfor %}
+                <span class="badge bg-secondary-subtle text-secondary ms-1">{{ letter_notifications|length }}</span>
+              </div>
+              {% for notification in letter_notifications %}
+                {% include 'letters/includes/notification_page_item.html' %}
               {% endfor %}
-            {% else %}
-              {% for notification in notifications %}
-              <a href="{% url 'letters:notification_detail' notification.id %}" 
-                 class="notification-item d-flex gap-3 p-3 {% if not notification.is_read %}bg-light{% endif %}"
-                 data-id="{{ notification.id }}">
-                <div class="notification-icon">
-                  {% include 'letters/includes/notification_icon.html' %}
-                </div>
-                <div class="flex-grow-1">
-                  <div class="fw-semibold">{{ notification.title }}</div>
-                  <div class="text-muted small">{{ notification.message }}</div>
-                  <div class="text-muted small" style="font-size: 0.75rem;">
-                    {{ notification.created_at|timesince }} ago
-                  </div>
-                </div>
-                <div class="d-flex flex-column align-items-center gap-1">
-                  {% if not notification.is_read %}
-                  <div class="notification-dot"></div>
-                  {% endif %}
-                  <button class="btn btn-sm btn-link text-muted p-0 delete-notification-btn" 
-                          data-id="{{ notification.id }}" 
-                          onclick="event.stopPropagation(); deleteNotification({{ notification.id }})"
-                          title="Delete notification">
-                    <i class="bi bi-trash"></i>
-                  </button>
-                </div>
-              </a>
-              {% endfor %}
-            {% endif %}
-          </div>
-          
-          {% if is_paginated %}
-          <nav class="p-3 border-top">
-            <ul class="pagination pagination-sm justify-content-center mb-0">
-              {% if page_obj.has_previous %}
-                <li class="page-item">
-                  <a class="page-link" href="?page={{ page_obj.previous_page_number }}">Previous</a>
-                </li>
-              {% else %}
-                <li class="page-item disabled">
-                  <span class="page-link">Previous</span>
-                </li>
-              {% endif %}
-              
-              <li class="page-item active">
-                <span class="page-link">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-              </li>
-              
-              {% if page_obj.has_next %}
-                <li class="page-item">
-                  <a class="page-link" href="?page={{ page_obj.next_page_number }}">Next</a>
-                </li>
-              {% else %}
-                <li class="page-item disabled">
-                  <span class="page-link">Next</span>
-                </li>
-              {% endif %}
-            </ul>
-          </nav>
+            {% endfor %}
+          {% else %}
+            {% for notification in notifications %}
+              {% ifchanged notification.created_at|notification_day %}
+                <div class="notif-day">{{ notification.created_at|notification_day }}</div>
+              {% endifchanged %}
+              {% include 'letters/includes/notification_page_item.html' %}
+            {% endfor %}
           {% endif %}
         {% else %}
-        <div class="p-5 text-center text-muted">
-          <i class="bi bi-bell fs-1 mb-3 d-block"></i>
-          <p>No notifications yet</p>
-        </div>
+          <div class="notif-empty py-5">
+            {% if current_read == 'unread' %}
+              <i class="bi bi-check2-circle"></i><div>You're all caught up</div>
+            {% else %}
+              <i class="bi bi-bell-slash"></i><div>No notifications{% if current_type or current_read %} match these filters{% endif %}</div>
+            {% endif %}
+          </div>
         {% endif %}
       </div>
+      {% include 'includes/pagination.html' %}
     </div>
   </div>
-  
+
   <div class="col-lg-4">
-    <div class="card shadow-sm">
-      <div class="card-header bg-transparent">
-        <h6 class="card-title mb-0">Notification Settings</h6>
-      </div>
+    <div class="card card-glass shadow-sm border-0 mb-3">
       <div class="card-body">
-        <a href="{% url 'letters:user_profile' %}" class="btn btn-outline-primary w-100">
-          <i class="bi bi-gear me-2"></i>Manage Preferences
-        </a>
+        <h6 class="fw-bold mb-3"><i class="bi bi-bar-chart me-1"></i> Overview</h6>
+        {% for row in type_counts %}
+          <a href="?type={{ row.notification_type }}" class="d-flex align-items-center justify-content-between text-decoration-none text-reset py-1">
+            <span class="small"><i class="bi {{ row.icon }} text-{{ row.color }} me-2"></i>{{ row.label }}</span>
+            <span class="small">
+              {% if row.unread %}<span class="badge bg-danger-subtle text-danger me-1">{{ row.unread }} new</span>{% endif %}
+              <span class="text-muted">{{ row.total }}</span>
+            </span>
+          </a>
+        {% empty %}
+          <p class="small text-muted mb-0">Nothing yet.</p>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="card card-glass shadow-sm border-0">
+      <div class="card-body">
+        <h6 class="fw-bold mb-2"><i class="bi bi-gear me-1"></i> How you're notified</h6>
+        <p class="small text-muted mb-3">Choose Telegram, SMS, email and browser push in your profile. The bell's sound can be turned off from the bell menu.</p>
+        <a href="{% url 'letters:user_profile' %}" class="btn btn-sm btn-outline-primary w-100">Manage preferences</a>
       </div>
     </div>
   </div>
 </div>
 
-<style>
-.notification-item {
-  text-decoration: none;
-  color: inherit;
-  transition: background 0.2s;
-  border-bottom: 1px solid rgba(0,0,0,0.05);
-}
-
-.notification-item:hover {
-  background: rgba(99, 102, 241, 0.05) !important;
-}
-
-.notification-item:last-child {
-  border-bottom: none;
-}
-
-.notification-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(99, 102, 241, 0.1);
-  flex-shrink: 0;
-  font-size: 1.25rem;
-}
-
-.notification-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-  flex-shrink: 0;
-  margin-top: 6px;
-}
-</style>
-
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-  const markAllReadBtn = document.getElementById('markAllReadBtn');
-  
-  if (markAllReadBtn) {
-    markAllReadBtn.addEventListener('click', function(e) {
-      e.preventDefault();
-      fetch('/notifications/mark-all-read/', {
-        method: 'POST',
-        headers: {
-          'X-CSRFToken': getCookie('csrftoken'),
-          'Content-Type': 'application/json',
-        }
-      })
-      .then(response => response.json())
-      .then(data => {
-        if (data.success) {
-          location.reload();
-        }
-      });
-    });
+(function () {
+  const list = document.getElementById('notifPageList');
+  const bulkBar = document.getElementById('bulkBar');
+  const selectAll = document.getElementById('selectAllNotifs');
+  const selectedCount = document.getElementById('selectedCount');
+
+  function csrfToken() {
+    const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : '';
   }
-  
-  function getCookie(name) {
-    let cookieValue = null;
-    if (document.cookie && document.cookie !== '') {
-      const cookies = document.cookie.split(';');
-      for (let i = 0; i < cookies.length; i++) {
-        const cookie = cookies[i].trim();
-        if (cookie.substring(0, name.length + 1) === (name + '=')) {
-          cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
-          break;
-        }
-      }
-    }
-    return cookieValue;
-  }
-});
-
-function applyFilters() {
-  const typeFilter = document.getElementById('typeFilter').value;
-  const readFilter = document.getElementById('readFilter').value;
-  const groupFilter = document.getElementById('groupFilter').value;
-  
-  const params = new URLSearchParams();
-  if (typeFilter) params.set('type', typeFilter);
-  if (readFilter) params.set('read', readFilter);
-  if (groupFilter) params.set('group', groupFilter);
-  
-  window.location.href = '?' + params.toString();
-}
-
-function clearFilters() {
-  window.location.href = '{% url "letters:notification_list" %}';
-}
-
-function deleteNotification(notificationId) {
-  if (confirm('Are you sure you want to delete this notification?')) {
-    fetch(`/notifications/${notificationId}/delete/`, {
+  function bulk(action, ids) {
+    return fetch('{% url "letters:notification_bulk" %}', {
       method: 'POST',
-      headers: {
-        'X-CSRFToken': getCookie('csrftoken'),
-        'Content-Type': 'application/json',
-      }
-    })
-    .then(response => response.json())
-    .then(data => {
-      if (data.success) {
-        // Remove the notification item from DOM
-        const notificationItem = document.querySelector(`[data-id="${notificationId}"]`);
-        if (notificationItem) {
-          notificationItem.style.opacity = '0';
-          notificationItem.style.transform = 'translateX(-100%)';
-          setTimeout(() => {
-            notificationItem.remove();
-            // Check if no notifications left
-            const remainingItems = document.querySelectorAll('.notification-item');
-            if (remainingItems.length === 0) {
-              location.reload();
-            }
-          }, 300);
-        }
-      }
-    })
-    .catch(error => console.error('Error deleting notification:', error));
+      headers: { 'X-CSRFToken': csrfToken(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: action, ids: ids || [] }),
+    }).then(r => r.json());
   }
-}
+  function checks() { return Array.from(list.querySelectorAll('.notif-check')); }
+  function selectedIds() { return checks().filter(c => c.checked).map(c => Number(c.value)); }
+  function refreshBar() {
+    const n = selectedIds().length;
+    selectedCount.textContent = n;
+    bulkBar.classList.toggle('show', n > 0);
+    selectAll.checked = n > 0 && n === checks().length;
+    selectAll.indeterminate = n > 0 && n < checks().length;
+  }
+
+  list.addEventListener('change', e => { if (e.target.classList.contains('notif-check')) refreshBar(); });
+  selectAll.addEventListener('change', () => { checks().forEach(c => c.checked = selectAll.checked); refreshBar(); });
+
+  list.addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const id = Number(btn.closest('[data-id]').dataset.id);
+    const action = btn.dataset.action;
+    if (action === 'delete' && !confirm('Delete this notification?')) return;
+    bulk(action, [id]).then(d => { if (d.success) location.reload(); });
+  });
+
+  bulkBar.querySelectorAll('[data-bulk]').forEach(btn => btn.addEventListener('click', () => {
+    const ids = selectedIds();
+    if (!ids.length) return;
+    if (btn.dataset.bulk === 'delete' && !confirm(`Delete ${ids.length} notification(s)?`)) return;
+    bulk(btn.dataset.bulk, ids).then(d => { if (d.success) location.reload(); });
+  }));
+
+  const markAll = document.getElementById('markAllPageBtn');
+  if (markAll) markAll.addEventListener('click', () => {
+    fetch('{% url "letters:mark_all_notifications_read" %}', { method: 'POST', headers: { 'X-CSRFToken': csrfToken() } })
+      .then(() => location.reload());
+  });
+  const deleteRead = document.getElementById('deleteReadBtn');
+  if (deleteRead) deleteRead.addEventListener('click', () => {
+    if (confirm('Delete all read notifications?')) bulk('delete_read').then(() => location.reload());
+  });
+
+  function go(param, value) {
+    const params = new URLSearchParams(location.search);
+    params.delete('page');
+    if (value) params.set(param, value); else params.delete(param);
+    location.search = params.toString();
+  }
+  document.getElementById('typeFilter').addEventListener('change', e => go('type', e.target.value));
+  document.getElementById('groupFilter').addEventListener('change', e => go('group', e.target.value));
+})();
 </script>
 {% endblock %}
