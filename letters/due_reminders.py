@@ -113,8 +113,8 @@ def _content(letters, today):
     return title, message, telegram, refs
 
 
-def send_due_reminders(today=None, log=None):
-    """Send today's digests; people already reminded today are skipped."""
+def send_due_reminders(today=None, log=None, force=False):
+    """Send today's digests; people already reminded today are skipped unless `force` ("Send now")."""
     today = today or timezone.localdate()
     log = log or logger.info
     config = SystemSetting.get_settings()
@@ -128,7 +128,7 @@ def send_due_reminders(today=None, log=None):
             by_user.setdefault(user.pk, []).append(letter)
             users[user.pk] = user
 
-    already = set(Notification.objects.filter(
+    already = set() if force else set(Notification.objects.filter(
         notification_type=NOTIFICATION_TYPE, created_at__gte=_start_of_day(today),
     ).values_list('recipient_id', flat=True))
 

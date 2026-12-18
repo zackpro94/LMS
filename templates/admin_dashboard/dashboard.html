@@ -385,7 +385,7 @@
               <form method="post" action="{% url 'letters:admin_send_attachment_reminders' %}" class="mt-auto">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-sm btn-outline-danger fw-semibold" {% if not reminder_preview.users %}disabled{% endif %}
-                        onclick="return confirm('Send today\'s attachment reminders now? People already reminded today are skipped.');">
+                        onclick="return confirm('Send attachment reminders to everyone now? People already reminded today get it again.');">
                   <i class="bi bi-send me-1"></i> Send reminders now
                 </button>
               </form>
