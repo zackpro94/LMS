@@ -363,3 +363,37 @@ class CustomDomainTests(TestCase):
             self.assertIn(host, settings.ALLOWED_HOSTS)
             self.assertIn(f'https://{host}', settings.CSRF_TRUSTED_ORIGINS)
             self.assertEqual(self.client.get('/accounts/login/', HTTP_HOST=host).status_code, 200)
+
+
+@override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+@patch('letters.sms_utils.send_sms', return_value=True)
+@patch('letters.telegram_utils.send_telegram_message', return_value=True)
+@patch('letters.push_utils.send_push_notification')
+class SendNowAlwaysSendsTests(Base):
+    """The dashboard's "Send now" resends; the daily schedule still sends once a day."""
+
+    def setUp(self):
+        super().setUp()
+        self.boss = User.objects.create_superuser('boss', 'boss@example.com', 'pass')
+        self.client.force_login(self.boss)
+
+    def test_attachment_send_now_resends(self, push, tg, sms):
+        from letters.attachment_reminders import send_missing_attachment_reminders
+        letter = _letter(self.hana, 'IN/1', date=timezone.localdate())
+        Letter.objects.filter(pk=letter.pk).update(created_at=timezone.now() - datetime.timedelta(days=3))
+        self.assertEqual(send_missing_attachment_reminders()['users'], 1)       # scheduled run
+        self.assertEqual(send_missing_attachment_reminders()['users'], 0)       # scheduled again: skipped
+        self.client.post(reverse('letters:admin_send_attachment_reminders'))   # button: sends again
+        self.client.post(reverse('letters:admin_send_attachment_reminders'))
+        self.assertEqual(Notification.objects.filter(
+            recipient=self.hana, notification_type='missing_attachment').count(), 3)
+
+    def test_due_send_now_resends(self, push, tg, sms):
+        today = timezone.localdate()
+        _letter(self.hana, 'IN/1', assigned_person=self.hana, date=today,
+                due_date=today - datetime.timedelta(days=1))
+        send_due_reminders()
+        self.assertEqual(send_due_reminders()['users'], 0)
+        self.client.post(reverse('letters:admin_send_scheduled_now', args=['due']))
+        self.assertEqual(Notification.objects.filter(
+            recipient=self.hana, notification_type='due_reminder').count(), 2)

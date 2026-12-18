@@ -184,10 +184,12 @@ def _send_email(user, letters, today):
     )
 
 
-def send_missing_attachment_reminders(today=None, log=None):
+def send_missing_attachment_reminders(today=None, log=None, force=False):
     """
     Send today's digests. Safe to run more than once a day: users who already
-    got today's reminder are skipped. Returns a dict of counts per channel.
+    got today's reminder are skipped, unless `force` (the dashboard's
+    "Send now" button) asks to send to everyone again. Returns a dict of
+    counts per channel.
     """
     today = today or timezone.localdate()
     log = log or logger.info
@@ -206,7 +208,7 @@ def send_missing_attachment_reminders(today=None, log=None):
     for letter in letters_missing_attachments(today, config.attachment_reminder_grace_days):
         by_user.setdefault(letter.created_by_id, []).append(letter)
 
-    already = set(Notification.objects.filter(
+    already = set() if force else set(Notification.objects.filter(
         notification_type=NOTIFICATION_TYPE,
         created_at__gte=_start_of_day(today),
     ).values_list('recipient_id', flat=True))

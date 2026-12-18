@@ -1688,13 +1688,12 @@ class AdminSendScheduledNowView(LoginRequiredMixin, SuperuserOrAdminRequiredMixi
     def post(self, request, kind):
         if kind == 'due':
             from .due_reminders import send_due_reminders
-            c = send_due_reminders()
+            c = send_due_reminders(force=True)
             if c['users']:
                 messages.success(request, f"Due-date reminders sent to {c['users']} {'person' if c['users'] == 1 else 'people'} about {c['letters']} "
                                           f"letter(s) (Telegram {c['telegram']}, SMS {c['sms']}, email {c['email']}).")
             else:
-                messages.info(request, 'Nobody to remind: no overdue or due-soon letters, '
-                                       'or everyone has already been reminded today.')
+                messages.info(request, 'Nobody to remind: no overdue or due-soon letters.')
             return redirect(reverse('letters:admin_dashboard') + '#due-reminders')
         if kind == 'weekly':
             from .weekly_summary import send_weekly_summary
@@ -1724,9 +1723,9 @@ class AdminSendTestEmailView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, 
 
 
 class AdminSendAttachmentRemindersView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
-    """Send today's missing-attachment reminders now (people already reminded today are skipped)."""
+    """Send the missing-attachment reminders now, even to people already reminded today."""
     def post(self, request, *args, **kwargs):
-        counts = send_missing_attachment_reminders()
+        counts = send_missing_attachment_reminders(force=True)
         if counts['users']:
             messages.success(
                 request,
@@ -1734,8 +1733,7 @@ class AdminSendAttachmentRemindersView(LoginRequiredMixin, SuperuserOrAdminRequi
                 f"(Telegram {counts['telegram']}, SMS {counts['sms']}, email {counts['email']}).",
             )
         else:
-            messages.info(request, 'Nobody to remind: no letters are missing attachments, '
-                                   'or everyone has already been reminded today.')
+            messages.info(request, 'Nobody to remind: no letters are missing attachments.')
         return redirect(reverse('letters:admin_dashboard') + '#attachment-reminders')
 
 
