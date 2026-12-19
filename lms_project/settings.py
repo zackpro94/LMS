@@ -369,16 +369,20 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024
 # Email Configuration
 # ---------------------------------------------------------------------------
 # Which way mail goes out depends on the variables set (e.g. on Railway):
-#   BREVO_API_KEY           -> Brevo's HTTPS API (works on every Railway plan)
+#   RESEND_API_KEY          -> Resend's HTTPS API (works on every Railway plan)
+#   BREVO_API_KEY           -> Brevo's HTTPS API (used only if RESEND_API_KEY is unset)
 #   EMAIL_HOST (+ the rest) -> SMTP (Railway allows outbound SMTP on Pro and above)
 #   neither                 -> printed to the log only (nothing is delivered)
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'AE LMS <noreply@auctionethiopia.com>')
 SITE_URL = os.environ.get('SITE_URL', 'https://lms.pro.et')
 EMAIL_TIMEOUT = 10  # seconds; never let a slow mail server hang a page
 
+RESEND_API_KEY = os.environ.get('RESEND_API_KEY', '')
 BREVO_API_KEY = os.environ.get('BREVO_API_KEY', '')
 EMAIL_HOST = os.environ.get('EMAIL_HOST', '')
-if BREVO_API_KEY:
+if RESEND_API_KEY:
+    EMAIL_BACKEND = 'letters.email_backends.ResendEmailBackend'
+elif BREVO_API_KEY:
     EMAIL_BACKEND = 'letters.email_backends.BrevoEmailBackend'
 elif EMAIL_HOST:
     EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
