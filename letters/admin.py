@@ -1,7 +1,7 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 from .models import (
     Department, ReferenceCounter, Letter, Attachment, ActionLog, Category, UserProfile, SavedSearch,
-    SystemSetting, CustomSMSLog, LetterForward, CustomNotificationLog,
+    SystemSetting, CustomSMSLog, LetterForward, CustomNotificationLog, ApiKey,
 )
 
 
@@ -143,3 +143,20 @@ class CustomNotificationLogAdmin(admin.ModelAdmin):
     search_fields = ('title', 'message', 'sender__username')
     readonly_fields = ('sender', 'title', 'message', 'related_letter', 'channels', 'target_type',
                        'total_recipients', 'channel_counts', 'delivery_details', 'created_at')
+
+
+@admin.register(ApiKey)
+class ApiKeyAdmin(admin.ModelAdmin):
+    list_display = ('name', 'department', 'acting_user', 'prefix', 'is_active', 'last_used_at')
+    list_filter = ('is_active', 'department')
+    fields = ('name', 'department', 'acting_user', 'is_active', 'prefix', 'created_at', 'last_used_at')
+    readonly_fields = ('prefix', 'created_at', 'last_used_at')
+
+    def save_model(self, request, obj, form, change):
+        raw_key = obj.set_new_key() if not change else None
+        super().save_model(request, obj, form, change)
+        if raw_key:
+            messages.warning(
+                request,
+                f'Copy this API key now. It will not be shown again: {raw_key}',
+            )
