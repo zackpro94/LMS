@@ -1,0 +1,187 @@
+{% extends 'base.html' %}
+
+{% block title %}API Keys{% endblock %}
+{% block page_title %}API Keys{% endblock %}
+
+{% block extra_css %}
+<style>
+  .ak-key-box { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; word-break: break-all; }
+  .ak-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.8rem; white-space: pre-wrap; word-break: break-all; margin: 0; }
+  .ak-prefix { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; }
+  .ak-row-off > div:first-child { opacity: 0.6; }
+  .ak-actions form { margin: 0; }
+  .ak-row-new { background: rgba(25, 135, 84, 0.08); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+  <div class="d-flex align-items-center gap-3">
+    <div class="rounded-3 d-flex align-items-center justify-content-center flex-shrink-0" style="width: 52px; height: 52px; background: rgba(13, 110, 253, 0.15); color: #0d6efd; font-size: 1.5rem;">
+      <i class="bi bi-key-fill"></i>
+    </div>
+    <div>
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <h5 class="mb-0 fw-bold">API Keys</h5>
+        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">SUPER ADMIN ONLY</span>
+      </div>
+      <p class="text-muted small mb-0 mt-1">Let other company apps register outgoing letters and get LMS reference numbers. Each key belongs to one department.</p>
+    </div>
+  </div>
+  <a href="{% url 'letters:admin_dashboard' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> System Settings</a>
+</div>
+
+{% if new_key %}
+<div class="card border-success shadow-sm mb-4" id="newKeyCard">
+  <div class="card-body p-4">
+    <div class="d-flex align-items-start gap-3 mb-3">
+      <i class="bi bi-shield-lock-fill text-success fs-3"></i>
+      <div>
+        <h6 class="fw-bold mb-1">Copy the key for "{{ new_key_obj.name }}" now</h6>
+        <p class="small text-muted mb-0">For safety the LMS keeps only a scrambled copy. Once you leave this page the key can't be shown again. If it is lost, make a new one with <strong>New key</strong>.</p>
+      </div>
+    </div>
+    <label class="form-label small fw-semibold">API key</label>
+    <div class="input-group mb-3">
+      <input type="text" class="form-control ak-key-box" id="newKeyValue" value="{{ new_key }}" readonly autocomplete="off" spellcheck="false">
+      <button type="button" class="btn btn-success" data-copy-target="newKeyValue"><i class="bi bi-clipboard me-1"></i> Copy key</button>
+    </div>
+    <label class="form-label small fw-semibold">Settings for the other app's server</label>
+    <div class="position-relative">
+      <pre class="ak-code bg-body-tertiary border rounded p-3 pe-5" id="newKeySetup">LMS_API_URL={{ api_base_url }}
+LMS_API_KEY={{ new_key }}</pre>
+      <button type="button" class="btn btn-sm btn-outline-secondary position-absolute top-0 end-0 m-2" data-copy-target="newKeySetup" title="Copy settings"><i class="bi bi-clipboard"></i></button>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="card card-glass shadow-sm border-0 mb-4">
+  <div class="card-header bg-transparent py-3 d-flex justify-content-between align-items-center border-bottom">
+    <h6 class="mb-0 fw-bold"><i class="bi bi-list-ul me-2"></i>Keys</h6>
+    <span class="badge bg-secondary-subtle text-secondary-emphasis">{{ active_count }} active of {{ api_keys|length }}</span>
+  </div>
+  {% if api_keys %}
+  <ul class="list-group list-group-flush">
+  {% for key in api_keys %}
+    <li class="list-group-item bg-transparent py-3 d-flex flex-wrap align-items-center gap-3 {% if not key.is_active %}ak-row-off{% endif %}{% if new_key_obj and new_key_obj.pk == key.pk %} ak-row-new{% endif %}">
+      <div class="flex-grow-1" style="min-width: 220px;">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <span class="fw-semibold">{{ key.name }}</span>
+          {% if key.is_active %}
+            <span class="badge bg-success-subtle text-success-emphasis">Active</span>
+          {% else %}
+            <span class="badge bg-secondary-subtle text-secondary-emphasis">Off</span>
+          {% endif %}
+          <span class="badge bg-primary-subtle text-primary-emphasis" title="{{ key.department.name }}">{{ key.department.code }}</span>
+        </div>
+        <div class="small text-muted mt-1 d-flex flex-wrap column-gap-3 row-gap-1">
+          <span><i class="bi bi-building me-1"></i>{{ key.department.name }}</span>
+          <span><i class="bi bi-person me-1"></i>{{ key.acting_user.get_full_name|default:key.acting_user.username }}</span>
+          <span class="ak-prefix"><i class="bi bi-key me-1"></i>{{ key.prefix }}…</span>
+          <span title="Created {{ key.created_at|date:'M j, Y H:i' }}"><i class="bi bi-clock-history me-1"></i>{% if key.last_used_at %}Used {{ key.last_used_at|timesince }} ago{% else %}Never used{% endif %}</span>
+        </div>
+      </div>
+      <div class="d-flex flex-wrap gap-1 ak-actions">
+          {% if key.is_active %}
+          <form method="post" action="{% url 'letters:admin_api_key_action' key.pk 'deactivate' %}" class="d-inline" data-confirm="Turn off &quot;{{ key.name }}&quot;? The app's calls will be refused until you turn it on again.">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm btn-outline-warning" title="Turn off"><i class="bi bi-pause-circle"></i><span class="ms-1">Turn off</span></button>
+          </form>
+          {% else %}
+          <form method="post" action="{% url 'letters:admin_api_key_action' key.pk 'activate' %}" class="d-inline">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm btn-outline-success" title="Turn on"><i class="bi bi-play-circle"></i><span class="ms-1">Turn on</span></button>
+          </form>
+          {% endif %}
+          <form method="post" action="{% url 'letters:admin_api_key_action' key.pk 'regenerate' %}" class="d-inline" data-confirm="Make a new key for &quot;{{ key.name }}&quot;? The current key stops working at once, so the app must be updated with the new one.">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm btn-outline-primary" title="New key"><i class="bi bi-arrow-repeat"></i><span class="ms-1">New key</span></button>
+          </form>
+          <form method="post" action="{% url 'letters:admin_api_key_action' key.pk 'delete' %}" class="d-inline" data-confirm="Delete &quot;{{ key.name }}&quot;? Its key stops working. Letters it already registered stay in the LMS.">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete"><i class="bi bi-trash"></i></button>
+          </form>
+      </div>
+    </li>
+  {% endfor %}
+  </ul>
+  {% else %}
+  <div class="card-body text-center text-muted py-5">
+    <i class="bi bi-key fs-1 d-block mb-2 opacity-50"></i>
+    No API keys yet. Create one below.
+  </div>
+  {% endif %}
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="card card-glass shadow-sm border-0">
+      <div class="card-header bg-transparent py-3 border-bottom">
+        <h6 class="mb-0 fw-bold"><i class="bi bi-plus-circle me-2"></i>Create a key</h6>
+      </div>
+      <div class="card-body p-4">
+        <form method="post" action="{% url 'letters:admin_api_keys' %}" novalidate>
+          {% csrf_token %}
+          {% if form.non_field_errors %}<div class="alert alert-danger small">{{ form.non_field_errors|join:' ' }}</div>{% endif %}
+          {% for field in form %}
+          <div class="mb-3">
+            <label for="{{ field.id_for_label }}" class="form-label fw-semibold small">{{ field.label }}</label>
+            {{ field }}
+            {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+            {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+          </div>
+          {% endfor %}
+          <button type="submit" class="btn btn-primary w-100"><i class="bi bi-key me-1"></i> Create key</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card card-glass shadow-sm border-0">
+      <div class="card-header bg-transparent py-3 border-bottom">
+        <h6 class="mb-0 fw-bold"><i class="bi bi-plug me-2"></i>How the other app uses it</h6>
+      </div>
+      <div class="card-body small">
+        <p class="mb-2">The app sends the key in the <code>Authorization: Bearer &lt;key&gt;</code> header.</p>
+        <ul class="mb-0">
+          <li class="mb-1"><code>GET {{ api_base_url }}/api/v1/people/</code>: the active people in the key's department.</li>
+          <li><code>POST {{ api_base_url }}/api/v1/letters/outgoing/</code>: registers an outgoing letter and returns its reference number. Needs <code>recipient</code> and <code>subject</code>; can also take <code>assigned_person_id</code>, <code>date</code>, <code>priority</code>, <code>attention_to</code> and <code>external_id</code> (sending the same <code>external_id</code> again returns the same letter).</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  document.querySelectorAll('form[data-confirm]').forEach(function (form) {
+    form.addEventListener('submit', function (e) {
+      if (!window.confirm(form.getAttribute('data-confirm'))) e.preventDefault();
+    });
+  });
+  document.querySelectorAll('[data-copy-target]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var el = document.getElementById(btn.getAttribute('data-copy-target'));
+      var text = el.value !== undefined ? el.value : el.textContent;
+      var done = function () {
+        var old = btn.innerHTML;
+        btn.innerHTML = '<i class="bi bi-check2"></i> Copied';
+        setTimeout(function () { btn.innerHTML = old; }, 2000);
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done);
+      } else {
+        if (el.select) { el.select(); } else {
+          var r = document.createRange(); r.selectNodeContents(el);
+          var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+        }
+        document.execCommand('copy'); done();
+      }
+    });
+  });
+})();
+</script>
+{% endblock %}

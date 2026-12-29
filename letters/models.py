@@ -958,7 +958,7 @@ class ApiKey(models.Model):
     """
     Key that lets another company app (e.g. the auction report app) register
     outgoing letters for one department. Only a SHA-256 hash is stored; the
-    plain key is shown once when it is created in admin.
+    plain key is shown once when it is created (System Settings → API Keys, or Django admin).
     """
     KEY_PREFIX = 'lms_'
 
