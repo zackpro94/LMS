@@ -1,6 +1,7 @@
 from django.urls import path
 from . import views
 from . import api
+from . import api_key_views
 
 app_name = 'letters'
 
@@ -90,6 +91,8 @@ urlpatterns = [
     # Super Admin Custom SMS Broadcast
     path('admin-dashboard/custom-sms/', views.CustomSMSView.as_view(), name='custom_sms'),
     path('admin-dashboard/custom-sms/log/<int:pk>/', views.CustomSMSLogDetailView.as_view(), name='custom_sms_log_detail'),
+    path('admin-dashboard/api-keys/', api_key_views.ApiKeyListView.as_view(), name='admin_api_keys'),
+    path('admin-dashboard/api-keys/<int:pk>/<str:action>/', api_key_views.ApiKeyActionView.as_view(), name='admin_api_key_action'),
     path('admin-dashboard/custom-notification/', views.CustomNotificationView.as_view(), name='custom_notification'),
     path('admin-dashboard/custom-notification/log/<int:pk>/', views.CustomNotificationLogDetailView.as_view(), name='custom_notification_log_detail'),
 
