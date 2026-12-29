@@ -217,3 +217,47 @@ class ExternalLetterApiTest(TestCase):
 
     def test_letter_rejects_get(self, _notify):
         self.assertEqual(self.client.get(self.letter_url, **self._auth()).status_code, 405)
+
+
+class ExternalLetterApiNotificationTest(TestCase):
+    """Runs the real notification path, which must never block the number."""
+
+    def test_assignee_notification_path_runs(self):
+        service_user = User.objects.create_user(username='bot')
+        department = Department.objects.create(name='Finance', code='FIN')
+        alice = User.objects.create_user(username='alice', email='alice@example.com')
+        department.users.add(alice)
+        api_key = ApiKey(name='Auction report', department=department, acting_user=service_user)
+        raw_key = api_key.set_new_key()
+        api_key.save()
+
+        response = self.client.post(
+            reverse('letters:api_v1_outgoing_letter'),
+            data=json.dumps({
+                'recipient': 'Customs', 'subject': 'Bid documents',
+                'assigned_person_id': alice.pk,
+            }),
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {raw_key}',
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(response.json()['reference_no'].startswith('AE/FIN/0001/'))
+
+    @patch('letters.email_utils.send_assignment_notification', side_effect=RuntimeError('mail down'))
+    def test_failed_notification_still_returns_number(self, _send):
+        service_user = User.objects.create_user(username='bot')
+        department = Department.objects.create(name='Finance', code='FIN')
+        alice = User.objects.create_user(username='alice')
+        department.users.add(alice)
+        api_key = ApiKey(name='Auction report', department=department, acting_user=service_user)
+        raw_key = api_key.set_new_key()
+        api_key.save()
+
+        response = self.client.post(
+            reverse('letters:api_v1_outgoing_letter'),
+            data=json.dumps({'recipient': 'Customs', 'subject': 'Bid', 'assigned_person_id': alice.pk}),
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {raw_key}',
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Letter.objects.count(), 1)
