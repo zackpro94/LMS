@@ -197,6 +197,12 @@ class Letter(models.Model):
         blank=True,
         help_text='Notes about the original paper letter (e.g. file location, condition)',
     )
+    external_ref = models.CharField(
+        max_length=150, unique=True, null=True, blank=True,
+        help_text='Set when another app registered this letter through the API '
+                  '("<api key id>:<that app\'s letter id>"). Lets a repeated '
+                  'request return the same reference number.',
+    )
 
     class Meta:
         ordering = ['-created_at']
@@ -946,3 +952,59 @@ class CustomNotificationLog(models.Model):
     def channel_labels(self):
         labels = dict(self.CHANNEL_CHOICES)
         return [labels.get(c, c) for c in self.channels]
+
+
+class ApiKey(models.Model):
+    """
+    Key that lets another company app (e.g. the auction report app) register
+    outgoing letters for one department. Only a SHA-256 hash is stored; the
+    plain key is shown once when it is created in admin.
+    """
+    KEY_PREFIX = 'lms_'
+
+    name = models.CharField(max_length=100, help_text='Which app uses this key')
+    department = models.ForeignKey(
+        Department, on_delete=models.CASCADE, related_name='api_keys',
+        help_text='Letters registered with this key go to this department',
+    )
+    acting_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name='api_keys',
+        help_text='Recorded as "created by" on letters registered with this key',
+    )
+    prefix = models.CharField(max_length=16, unique=True, editable=False)
+    key_hash = models.CharField(max_length=64, unique=True, editable=False)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True, editable=False)
+
+    class Meta:
+        ordering = ['name']
+        verbose_name = 'API key'
+
+    def __str__(self):
+        return f'{self.name} ({self.department.code}, {self.prefix}…)'
+
+    @staticmethod
+    def hash_key(raw_key):
+        import hashlib
+        return hashlib.sha256(raw_key.encode('utf-8')).hexdigest()
+
+    def set_new_key(self):
+        """Generate a new key, store its hash, and return the plain key once."""
+        import secrets
+        raw_key = self.KEY_PREFIX + secrets.token_urlsafe(32)
+        self.prefix = raw_key[:12]
+        self.key_hash = self.hash_key(raw_key)
+        return raw_key
+
+    @classmethod
+    def authenticate(cls, raw_key):
+        """Return the active key matching raw_key, or None."""
+        if not raw_key or not raw_key.startswith(cls.KEY_PREFIX):
+            return None
+        return (
+            cls.objects.select_related('department', 'acting_user')
+            .filter(key_hash=cls.hash_key(raw_key), is_active=True)
+            .first()
+        )

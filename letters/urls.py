@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from . import api
 
 app_name = 'letters'
 
@@ -128,6 +129,10 @@ urlpatterns = [
 
     # Calendar conversion API
     path('api/calendar/convert/', views.CalendarConvertAPIView.as_view(), name='calendar_convert'),
+
+    # API for other company apps (API key auth)
+    path('api/v1/people/', api.department_people, name='api_v1_people'),
+    path('api/v1/letters/outgoing/', api.create_outgoing_letter, name='api_v1_outgoing_letter'),
 ]
 
 
