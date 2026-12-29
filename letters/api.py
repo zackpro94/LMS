@@ -7,7 +7,6 @@ and register outgoing letters for that department.
 """
 import json
 import logging
-from datetime import date
 
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
@@ -55,6 +54,9 @@ def _letter_payload(letter):
         'recipient': letter.recipient,
         'assigned_person_id': letter.assigned_person_id,
         'date': letter.date.isoformat(),
+        'priority': letter.priority,
+        'letter_type': letter.letter_type,
+        'attention_to': letter.attention_to,
     }
 
 
@@ -75,6 +77,30 @@ def department_people(request):
             {'id': user.pk, 'name': _person_name(user), 'username': user.username}
             for user in users
         ],
+    })
+
+
+def _choices(choices):
+    return [{'value': value, 'label': str(label)} for value, label in choices]
+
+
+@csrf_exempt
+@require_http_methods(['GET'])
+def letter_options(request):
+    """
+    The choices an outgoing letter takes, so the calling app shows the same
+    lists as LMS. The department is fixed by the key.
+    """
+    api_key = _authenticate(request)
+    if not api_key:
+        return _error('Invalid or missing API key', 401)
+
+    return JsonResponse({
+        'department': {'name': api_key.department.name, 'code': api_key.department.code},
+        'priorities': _choices(Letter.PRIORITY_CHOICES),
+        'default_priority': Letter.NORMAL,
+        'letter_types': _choices(Letter.LETTER_TYPE_CHOICES),
+        'default_letter_type': Letter.DIGITAL,
     })
 
 
@@ -115,19 +141,17 @@ def _validate_letter(data, api_key):
             raise ValueError('assigned_person_id', 'That person is not in this department')
         cleaned['assigned_person'] = person
 
-    raw_date = data.get('date')
-    if raw_date in (None, ''):
-        cleaned['date'] = timezone.localdate()
-    else:
-        try:
-            cleaned['date'] = date.fromisoformat(str(raw_date))
-        except ValueError:
-            raise ValueError('date', 'date must be YYYY-MM-DD')
-
+    # The date is always today and the status always starts at the first
+    # outgoing status; the LMS team moves it on from inside LMS.
     priority = data.get('priority') or Letter.NORMAL
-    if priority not in dict(Letter.PRIORITY_CHOICES):
-        raise ValueError('priority', 'priority must be NORMAL, URGENT or CONFIDENTIAL')
+    if not isinstance(priority, str) or priority not in dict(Letter.PRIORITY_CHOICES):
+        raise ValueError('priority', 'priority must be one of: ' + ', '.join(dict(Letter.PRIORITY_CHOICES)))
     cleaned['priority'] = priority
+
+    letter_type = data.get('letter_type') or Letter.DIGITAL
+    if not isinstance(letter_type, str) or letter_type not in dict(Letter.LETTER_TYPE_CHOICES):
+        raise ValueError('letter_type', 'letter_type must be one of: ' + ', '.join(dict(Letter.LETTER_TYPE_CHOICES)))
+    cleaned['letter_type'] = letter_type
     return cleaned
 
 
@@ -190,9 +214,9 @@ def create_outgoing_letter(request):
         with transaction.atomic():
             letter = Letter.objects.create(
                 direction=Letter.OUTGOING,
-                letter_type=Letter.DIGITAL,
+                letter_type=cleaned['letter_type'],
                 status=Letter.DRAFTED,
-                date=cleaned['date'],
+                date=timezone.localdate(),
                 recipient=cleaned['recipient'],
                 attention_to=cleaned['attention_to'],
                 subject=cleaned['subject'],
