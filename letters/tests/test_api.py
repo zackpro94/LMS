@@ -188,8 +188,9 @@ class ExternalLetterApiTest(TestCase):
         cases = [
             {'subject': 'x' * 301},
             {'subject': 123},
-            {'date': '29/12/2026'},
             {'priority': 'HIGH'},
+            {'priority': ['NORMAL']},
+            {'letter_type': 'EMAIL'},
             {'assigned_person_id': 'abc'},
             {'assigned_person_id': True},
             {'external_id': 'x' * 101},
@@ -199,11 +200,49 @@ class ExternalLetterApiTest(TestCase):
                 self.assertEqual(self._post(self._valid(**case)).status_code, 400)
         self.assertEqual(Letter.objects.count(), 0)
 
-    def test_explicit_date_and_priority(self, _notify):
-        response = self._post(self._valid(date='2026-12-20', priority='URGENT'))
-        letter = Letter.objects.get(pk=response.json()['id'])
-        self.assertEqual(letter.date.isoformat(), '2026-12-20')
+    def test_priority_letter_type_and_attention(self, _notify):
+        response = self._post(self._valid(
+            priority='URGENT', letter_type='HARDCOPY', attention_to='Branch manager',
+        ))
+        self.assertEqual(response.status_code, 201)
+        body = response.json()
+        self.assertEqual(body['priority'], 'URGENT')
+        self.assertEqual(body['letter_type'], 'HARDCOPY')
+        letter = Letter.objects.get(pk=body['id'])
         self.assertEqual(letter.priority, Letter.URGENT)
+        self.assertEqual(letter.letter_type, Letter.HARDCOPY)
+        self.assertEqual(letter.attention_to, 'Branch manager')
+
+    def test_defaults_are_normal_and_digital(self, _notify):
+        letter = Letter.objects.get(pk=self._post(self._valid()).json()['id'])
+        self.assertEqual(letter.priority, Letter.NORMAL)
+        self.assertEqual(letter.letter_type, Letter.DIGITAL)
+
+    def test_date_and_status_are_set_by_lms(self, _notify):
+        response = self._post(self._valid(date='2020-01-01', status='ARCHIVED'))
+        letter = Letter.objects.get(pk=response.json()['id'])
+        self.assertEqual(letter.date, timezone.localdate())
+        self.assertEqual(letter.status, Letter.DRAFTED)
+
+    # Options --------------------------------------------------------------
+    def test_options_list_lms_choices(self, _notify):
+        response = self.client.get(reverse('letters:api_v1_options'), **self._auth())
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body['department'], {'name': 'Finance', 'code': 'FIN'})
+        self.assertEqual(
+            [choice['value'] for choice in body['priorities']],
+            [value for value, _label in Letter.PRIORITY_CHOICES],
+        )
+        self.assertEqual(
+            body['letter_types'],
+            [{'value': 'HARDCOPY', 'label': 'Hardcopy'}, {'value': 'DIGITAL', 'label': 'Digital'}],
+        )
+        self.assertEqual(body['default_priority'], 'NORMAL')
+        self.assertEqual(body['default_letter_type'], 'DIGITAL')
+
+    def test_options_need_a_key(self, _notify):
+        self.assertEqual(self.client.get(reverse('letters:api_v1_options')).status_code, 401)
 
     def test_invalid_json_rejected(self, _notify):
         response = self.client.post(
