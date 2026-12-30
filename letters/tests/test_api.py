@@ -300,3 +300,116 @@ class ExternalLetterApiNotificationTest(TestCase):
         )
         self.assertEqual(response.status_code, 201)
         self.assertEqual(Letter.objects.count(), 1)
+
+
+class ExternalLetterAttachmentApiTest(TestCase):
+    PDF = b'%PDF-1.4\n%test letter\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'
+
+    def setUp(self):
+        import shutil
+        import tempfile
+
+        from django.core.files.storage import FileSystemStorage
+
+        from letters.models import Attachment
+
+        self.media_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media_dir, ignore_errors=True)
+        field = Attachment._meta.get_field('file')
+        original_storage = field.storage
+        field.storage = FileSystemStorage(location=self.media_dir)
+        self.addCleanup(setattr, field, 'storage', original_storage)
+
+        self.bot = User.objects.create_user(username='bot')
+        self.finance = Department.objects.create(name='Finance', code='FIN')
+        self.legal = Department.objects.create(name='Legal', code='LEG')
+        self.alice = User.objects.create_user(username='alice')
+        self.finance.users.add(self.alice)
+
+        self.api_key = ApiKey(name='Auction report', department=self.finance, acting_user=self.bot)
+        self.raw_key = self.api_key.set_new_key()
+        self.api_key.save()
+
+        with patch('letters.api._notify_assignee'):
+            response = self.client.post(
+                reverse('letters:api_v1_outgoing_letter'),
+                data=json.dumps({
+                    'recipient': 'Customs, Adama branch', 'subject': 'Bid documents',
+                    'assigned_person_id': self.alice.pk, 'external_id': 'batch-1',
+                }),
+                content_type='application/json',
+                HTTP_AUTHORIZATION=f'Bearer {self.raw_key}',
+            )
+        self.letter = Letter.objects.get(pk=response.json()['id'])
+
+    def _url(self, letter_id=None):
+        return reverse('letters:api_v1_letter_attachment', args=[letter_id or self.letter.pk])
+
+    def _upload(self, content=None, name='letter.pdf', key=None, letter_id=None):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        data = {}
+        if content is not False:
+            data['file'] = SimpleUploadedFile(name, self.PDF if content is None else content,
+                                              content_type='application/pdf')
+        return self.client.post(
+            self._url(letter_id), data=data,
+            HTTP_AUTHORIZATION=f'Bearer {key or self.raw_key}',
+        )
+
+    def test_attaches_pdf_named_after_reference(self):
+        response = self._upload()
+        self.assertEqual(response.status_code, 201)
+        body = response.json()
+        attachment = self.letter.attachments.get()
+        self.assertEqual(body['id'], attachment.pk)
+        expected = self.letter.reference_no.replace('/', '-') + '.pdf'
+        self.assertTrue(attachment.filename.startswith(expected[:-4]))
+        self.assertTrue(attachment.filename.endswith('.pdf'))
+        self.assertEqual(attachment.uploaded_by, self.bot)
+        with attachment.file.open('rb') as handle:
+            self.assertEqual(handle.read(), self.PDF)
+        self.assertTrue(
+            ActionLog.objects.filter(letter=self.letter, action='Attachment added via API').exists()
+        )
+
+    def test_caller_file_name_is_not_used(self):
+        self._upload(name='../../evil.exe.pdf')
+        self.assertNotIn('evil', self.letter.attachments.get().filename)
+
+    def test_needs_key(self):
+        response = self.client.post(self._url(), data={})
+        self.assertEqual(response.status_code, 401)
+
+    def test_only_letters_from_this_key(self):
+        other_key = ApiKey(name='Other', department=self.legal, acting_user=self.bot)
+        other_raw = other_key.set_new_key()
+        other_key.save()
+        self.assertEqual(self._upload(key=other_raw).status_code, 404)
+
+        hand_made = Letter.objects.create(
+            direction=Letter.OUTGOING, date=timezone.localdate(), recipient='x', subject='y',
+            assigned_department=self.finance, created_by=self.bot,
+        )
+        self.assertEqual(self._upload(letter_id=hand_made.pk).status_code, 404)
+        self.assertEqual(self._upload(letter_id=999999).status_code, 404)
+        self.assertEqual(self.letter.attachments.count(), 0)
+
+    def test_rejects_non_pdf(self):
+        response = self._upload(content=b'MZ\x90\x00 not a pdf', name='letter.pdf')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.letter.attachments.count(), 0)
+
+    def test_rejects_missing_or_empty_file(self):
+        self.assertEqual(self._upload(content=False).status_code, 400)
+        self.assertEqual(self._upload(content=b'').status_code, 400)
+
+    def test_rejects_too_large(self):
+        with patch('letters.api.MAX_ATTACHMENT_BYTES', 10):
+            response = self._upload()
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(self.letter.attachments.count(), 0)
+
+    def test_get_not_allowed(self):
+        response = self.client.get(self._url(), HTTP_AUTHORIZATION=f'Bearer {self.raw_key}')
+        self.assertEqual(response.status_code, 405)

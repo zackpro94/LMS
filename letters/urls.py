@@ -137,6 +137,7 @@ urlpatterns = [
     path('api/v1/people/', api.department_people, name='api_v1_people'),
     path('api/v1/options/', api.letter_options, name='api_v1_options'),
     path('api/v1/letters/outgoing/', api.create_outgoing_letter, name='api_v1_outgoing_letter'),
+    path('api/v1/letters/<int:letter_id>/attachments/', api.attach_letter_pdf, name='api_v1_letter_attachment'),
 ]
 
 
