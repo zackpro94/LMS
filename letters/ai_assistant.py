@@ -274,7 +274,7 @@ class AIAssistantService:
             # Overdue letters (scoped)
             overdue_qs = letters_qs.filter(
                 due_date__lt=today
-            ).exclude(status__in=['CLOSED', 'ARCHIVED']).select_related('assigned_department', 'assigned_person')
+            ).exclude(status__in=['CLOSED', 'ARCHIVED', 'CANCELLED']).select_related('assigned_department', 'assigned_person')
             overdue_count = overdue_qs.count()
 
             overdue_samples = []
@@ -290,7 +290,7 @@ class AIAssistantService:
             # Urgent / Confidential pending items (scoped)
             urgent_qs = letters_qs.filter(
                 Q(priority='URGENT') | Q(priority='CONFIDENTIAL')
-            ).exclude(status__in=['CLOSED', 'ARCHIVED']).select_related('assigned_department')[:5]
+            ).exclude(status__in=['CLOSED', 'ARCHIVED', 'CANCELLED']).select_related('assigned_department')[:5]
             urgent_samples = []
             for u in urgent_qs:
                 dept_code = u.assigned_department.code if u.assigned_department else "N/A"
@@ -335,7 +335,7 @@ class AIAssistantService:
             action_str = "\n".join(action_samples) if action_samples else "  No recent action logs."
 
             user_assigned_str = ""
-            my_assigned = Letter.objects.filter(assigned_person=user).exclude(status__in=['CLOSED', 'ARCHIVED'])[:5]
+            my_assigned = Letter.objects.filter(assigned_person=user).exclude(status__in=['CLOSED', 'ARCHIVED', 'CANCELLED'])[:5]
             if my_assigned.exists():
                 my_lines = []
                 for m in my_assigned:
@@ -593,6 +593,12 @@ class AIAssistantService:
 
                     if letter_obj:
                         allowed, perm_msg = cls.check_user_permission_for_action(user, action_type, letter=letter_obj)
+                        if allowed and (letter_obj.status == Letter.CANCELLED or new_status == Letter.CANCELLED):
+                            # Cancelling and undoing a cancel are done on the letter's page,
+                            # where who, when and why are recorded.
+                            allowed = False
+                            perm_msg = ('Cancelling a letter, or changing a cancelled one, is done '
+                                        'from the letter\'s page in LMS.')
                         if not allowed:
                             confirmation_html = f"""<div class="alert alert-danger border-danger p-3 rounded-3 my-3"><i class="bi bi-shield-slash-fill me-2 text-danger"></i><strong>Permission Denied:</strong> {perm_msg}</div>"""
                         else:

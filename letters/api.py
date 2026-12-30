@@ -58,7 +58,18 @@ def _letter_payload(letter):
         'priority': letter.priority,
         'letter_type': letter.letter_type,
         'attention_to': letter.attention_to,
+        'status': letter.status,
     }
+
+
+def _retire_cancelled_external_ref(letter):
+    """
+    A cancelled letter gives up its external id, so the same request can get a
+    fresh letter and number. The cancelled letter keeps its own number, and its
+    old id stays readable in external_ref for the record.
+    """
+    letter.external_ref = f'{letter.external_ref}~cancelled~{letter.pk}'[:150]
+    letter.save(update_fields=['external_ref', 'updated_at'])
 
 
 @csrf_exempt
@@ -208,7 +219,11 @@ def create_outgoing_letter(request):
     )
     if external_ref:
         existing = Letter.objects.filter(external_ref=external_ref).first()
-        if existing:
+        if existing and existing.status == Letter.CANCELLED:
+            # Someone cancelled this letter in LMS. Never hand its number out
+            # again: free the id and register a new letter below.
+            _retire_cancelled_external_ref(existing)
+        elif existing:
             return JsonResponse({**_letter_payload(existing), 'created': False})
 
     try:
@@ -272,6 +287,11 @@ def attach_letter_pdf(request, letter_id):
     if not letter:
         # Same answer for "doesn't exist" and "not yours", so ids can't be probed.
         return _error('Letter not found', 404)
+    if letter.status == Letter.CANCELLED:
+        return _error(
+            f'Letter {letter.reference_no} was cancelled in LMS. Get a new LMS number first.',
+            409,
+        )
 
     upload = request.FILES.get('file')
     if not upload:

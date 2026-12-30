@@ -18,7 +18,7 @@ from .notify import count_sent, deliver, site_url
 logger = logging.getLogger(__name__)
 
 NOTIFICATION_TYPE = 'due_reminder'
-FINISHED_STATUSES = ['CLOSED', 'ARCHIVED']
+FINISHED_STATUSES = ['CLOSED', 'ARCHIVED', 'CANCELLED']
 MAX_LISTED = 10
 
 

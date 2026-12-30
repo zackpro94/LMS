@@ -108,6 +108,9 @@ class Letter(models.Model):
     RESPONDED = 'RESPONDED'
     CLOSED = 'CLOSED'
     ARCHIVED = 'ARCHIVED'
+    # A cancelled letter keeps its record and its reference number, so every
+    # number stays accounted for. Numbers are never handed out again.
+    CANCELLED = 'CANCELLED'
     STATUS_CHOICES = [
         (RECEIVED, 'Received'),
         (DRAFTED, 'Drafted'),
@@ -117,7 +120,10 @@ class Letter(models.Model):
         (RESPONDED, 'Responded'),
         (CLOSED, 'Closed'),
         (ARCHIVED, 'Archived'),
+        (CANCELLED, 'Cancelled (ተሰርዟል)'),
     ]
+    # Statuses that need no more work: no overdue warnings or reminders.
+    FINISHED_STATUSES = (CLOSED, ARCHIVED, CANCELLED)
 
     reference_no = models.CharField(
         max_length=50, unique=True, null=True, blank=True,
@@ -197,6 +203,16 @@ class Letter(models.Model):
         blank=True,
         help_text='Notes about the original paper letter (e.g. file location, condition)',
     )
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancelled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='cancelled_letters',
+    )
+    cancellation_reason = models.TextField(blank=True)
+    status_before_cancel = models.CharField(
+        max_length=20, blank=True,
+        help_text='The status the letter had when it was cancelled, used if it is restored.',
+    )
     external_ref = models.CharField(
         max_length=150, unique=True, null=True, blank=True,
         help_text='Set when another app registered this letter through the API '
@@ -227,9 +243,13 @@ class Letter(models.Model):
     # Computed properties
     # ------------------------------------------------------------------
     @property
+    def is_cancelled(self):
+        return self.status == self.CANCELLED
+
+    @property
     def is_overdue(self):
-        """Return True if past due_date and not archived."""
-        if self.due_date and self.status != self.ARCHIVED:
+        """Return True if past due_date and not archived or cancelled."""
+        if self.due_date and self.status not in (self.ARCHIVED, self.CANCELLED):
             return self.due_date < timezone.now().date()
         return False
 
@@ -297,6 +317,57 @@ class Letter(models.Model):
             counter.save()
 
             return f'AE/{self.assigned_department.code}/{counter.last_number:04d}/{year_short:02d}'
+
+    # ------------------------------------------------------------------
+    # Cancelling
+    # ------------------------------------------------------------------
+    def cancel(self, user, reason=''):
+        """
+        Mark the letter cancelled (ተሰርዟል). The letter, its attachments and
+        its reference number stay; the number is never given to another letter.
+        """
+        if self.is_cancelled:
+            return False
+        self.status_before_cancel = self.status
+        self.status = self.CANCELLED
+        self.cancelled_at = timezone.now()
+        self.cancelled_by = user
+        self.cancellation_reason = (reason or '').strip()
+        self.save(update_fields=[
+            'status', 'status_before_cancel', 'cancelled_at', 'cancelled_by',
+            'cancellation_reason', 'updated_at',
+        ])
+        ActionLog.objects.create(
+            letter=self,
+            action=f'Letter cancelled (ተሰርዟል): {self.status_before_cancel} → {self.CANCELLED}',
+            action_by=user,
+            notes=self.cancellation_reason,
+        )
+        return True
+
+    def restore(self, user):
+        """Undo a cancel: the letter goes back to the status it had before."""
+        if not self.is_cancelled:
+            return False
+        default = self.RECEIVED if self.direction == self.INCOMING else self.DRAFTED
+        restored = self.status_before_cancel or default
+        if restored == self.CANCELLED:
+            restored = default
+        self.status = restored
+        self.status_before_cancel = ''
+        self.cancelled_at = None
+        self.cancelled_by = None
+        self.cancellation_reason = ''
+        self.save(update_fields=[
+            'status', 'status_before_cancel', 'cancelled_at', 'cancelled_by',
+            'cancellation_reason', 'updated_at',
+        ])
+        ActionLog.objects.create(
+            letter=self,
+            action=f'Cancel undone: {self.CANCELLED} → {restored}',
+            action_by=user,
+        )
+        return True
 
     def save(self, *args, **kwargs):
         # Set default status based on direction if not set

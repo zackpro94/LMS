@@ -117,9 +117,28 @@ def user_can_forward_letter(user, letter):
     """Incoming, non-archive letters that are still open can be forwarded by their editors."""
     if letter.direction != 'INCOMING' or getattr(letter, 'is_old_archive', False):
         return False
-    if letter.status in ('CLOSED', 'ARCHIVED'):
+    if letter.status in ('CLOSED', 'ARCHIVED', 'CANCELLED'):
         return False
     return user_can_edit_letter(user, letter)
+
+
+def user_can_cancel_letter(user, letter):
+    """
+    Who may mark a letter cancelled (ተሰርዟል): an admin, the person it is
+    assigned to, or the person who registered it.
+    """
+    if not user.is_authenticated or letter.status == 'CANCELLED':
+        return False
+    if user.is_superuser or user.groups.filter(name='Admin').exists():
+        return True
+    return letter.assigned_person_id == user.pk or letter.created_by_id == user.pk
+
+
+def user_can_restore_letter(user, letter):
+    """Only an admin may undo a cancel."""
+    if not user.is_authenticated or letter.status != 'CANCELLED':
+        return False
+    return user.is_superuser or user.groups.filter(name='Admin').exists()
 
 
 def user_can_view_attachment_logs(user, attachment=None):

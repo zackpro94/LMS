@@ -23,6 +23,19 @@
           will be permanently deleted.
         </div>
 
+        <div class="alert alert-info small">
+          <i class="bi bi-info-circle me-1"></i>
+          The reference number <strong>{{ letter.reference_no|default:"" }}</strong> will not be given to another letter,
+          even after the delete. If the letter was only a mistake or is no longer needed, cancelling it
+          (ተሰርዟል) keeps it on record and shows where the number went.
+          {% if letter.status != 'CANCELLED' %}
+          <form method="post" action="{% url 'letters:letter_cancel' letter.pk %}" class="mt-2">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-x-octagon me-1"></i>Cancel it instead</button>
+          </form>
+          {% endif %}
+        </div>
+
         <div class="mb-4">
           <h6>Letter to delete:</h6>
           <table class="table table-sm">
