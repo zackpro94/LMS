@@ -47,6 +47,7 @@ from django.core.files.base import ContentFile
 from .permissions import (
     user_can_close, user_can_view_all_letters, user_can_view_letter, user_can_view_attachment_logs,
     user_can_edit_letter, user_can_forward_letter, shared_letters_q,
+    user_can_cancel_letter, user_can_restore_letter,
     CanViewLetterMixin, CanEditLetterMixin, SuperuserOrAdminRequiredMixin, SuperuserRequiredMixin,
 )
 from .export_utils import export_letters_to_excel, export_letters_to_pdf
@@ -263,11 +264,11 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         ).count()
         ctx['overdue_count'] = letters_qs.filter(
             due_date__lt=today,
-        ).exclude(status__in=['ARCHIVED']).count()
+        ).exclude(status__in=['ARCHIVED', 'CANCELLED']).count()
         ctx['in_review_count'] = letters_qs.filter(status='IN_REVIEW').count()
         ctx['urgent_count'] = letters_qs.filter(
             priority='URGENT',
-        ).exclude(status__in=['ARCHIVED']).count()
+        ).exclude(status__in=['ARCHIVED', 'CANCELLED']).count()
 
         # Filter action logs so user only sees actions for letters they can view
         action_qs = ActionLog.objects.all()
@@ -708,6 +709,8 @@ class LetterDetailView(LoginRequiredMixin, CanViewLetterMixin, DetailView):
         user = self.request.user
         ctx['can_edit'] = user_can_edit_letter(user, letter)
         ctx['can_forward'] = user_can_forward_letter(user, letter)
+        ctx['can_cancel'] = user_can_cancel_letter(user, letter)
+        ctx['can_restore'] = user_can_restore_letter(user, letter)
         if ctx['can_forward']:
             ctx['forward_form'] = ForwardLetterForm(letter=letter)
         ctx['forwards'] = letter.forwards.select_related(
@@ -844,6 +847,13 @@ class OutgoingLetterCreateView(LetterCreateView):
 class LetterUpdateView(LoginRequiredMixin, CanEditLetterMixin, UpdateView):
     model = Letter
     template_name = 'letters/letter_form.html'
+
+    def dispatch(self, request, *args, **kwargs):
+        letter = Letter.objects.filter(pk=kwargs.get('pk')).only('pk', 'status').first()
+        if letter and letter.status == Letter.CANCELLED:
+            messages.error(request, 'This letter is cancelled (ተሰርዟል), so it can no longer be edited.')
+            return redirect('letters:letter_detail', pk=letter.pk)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_form_class(self):
         """Use appropriate form based on letter direction and archive status."""
@@ -1000,6 +1010,51 @@ class LetterDeleteView(LoginRequiredMixin, DeleteView):
         return super().delete(request, *args, **kwargs)
 
 
+class LetterCancelView(LoginRequiredMixin, View):
+    """
+    Mark a letter cancelled (ተሰርዟል). Unlike delete, the letter and its
+    reference number stay on record, with who cancelled it, when and why.
+    """
+
+    def post(self, request, pk):
+        letter = get_object_or_404(get_user_letter_queryset(request.user), pk=pk)
+        if letter.status == Letter.CANCELLED:
+            messages.info(request, f'Letter {letter.reference_no} is already cancelled.')
+            return redirect(letter.get_absolute_url())
+        if not user_can_cancel_letter(request.user, letter):
+            messages.error(
+                request,
+                'Only an admin, the assigned person or the person who registered '
+                'this letter can cancel it.',
+            )
+            return redirect(letter.get_absolute_url())
+        reason = (request.POST.get('reason') or '').strip()[:1000]
+        letter.cancel(request.user, reason)
+        messages.success(
+            request,
+            f'Letter {letter.reference_no or ""} is cancelled (ተሰርዟል). '
+            'Its number stays on record and will not be used again.',
+        )
+        return redirect(letter.get_absolute_url())
+
+
+class LetterRestoreView(LoginRequiredMixin, View):
+    """Undo a cancel (admins only)."""
+
+    def post(self, request, pk):
+        letter = get_object_or_404(get_user_letter_queryset(request.user), pk=pk)
+        if not user_can_restore_letter(request.user, letter):
+            messages.error(request, 'Only an admin can undo a cancel.')
+            return redirect(letter.get_absolute_url())
+        letter.restore(request.user)
+        messages.success(
+            request,
+            f'Letter {letter.reference_no or ""} is no longer cancelled. '
+            f'Its status is back to {letter.get_status_display()}.',
+        )
+        return redirect(letter.get_absolute_url())
+
+
 # ---------------------------------------------------------------------------
 # Forward letter / send CC copies (POST from detail page)
 # ---------------------------------------------------------------------------
@@ -1050,6 +1105,14 @@ class AddActionView(LoginRequiredMixin, View):
             action_text = form.cleaned_data.get('action', '').strip()
             notes_text = form.cleaned_data.get('notes', '').strip()
             new_status = form.cleaned_data.get('new_status')
+
+            if new_status and letter.status == Letter.CANCELLED:
+                messages.error(
+                    request,
+                    'This letter is cancelled (ተሰርዟል). An admin has to undo the cancel '
+                    'before its status can change.',
+                )
+                return redirect(letter.get_absolute_url())
 
             # Prevent saving empty logs if no action, notes, or status change was given
             if not action_text and not notes_text and not new_status:
@@ -1269,7 +1332,7 @@ class OverdueLettersView(LoginRequiredMixin, ListView):
 
     def get_queryset(self):
         today = timezone.now().date()
-        qs = Letter.objects.filter(due_date__lt=today).exclude(status__in=['ARCHIVED'])
+        qs = Letter.objects.filter(due_date__lt=today).exclude(status__in=['ARCHIVED', 'CANCELLED'])
         qs = get_user_letter_queryset(self.request.user, qs)
         return qs.select_related('assigned_department', 'assigned_person')
 
@@ -1294,7 +1357,10 @@ class BulkActionView(LoginRequiredMixin, View):
         # Ensure user can only act on letters they have access to
         accessible_ids = set(letters_qs.filter(pk__in=letter_ids).values_list('pk', flat=True))
         letters = letters.filter(pk__in=accessible_ids)
-        
+        if action not in ('delete', 'cancel'):
+            # A cancelled letter only changes through undoing the cancel.
+            letters = letters.exclude(status=Letter.CANCELLED)
+
         count = 0
         
         if action == 'delete':
@@ -1306,6 +1372,16 @@ class BulkActionView(LoginRequiredMixin, View):
             letters.delete()
             messages.success(request, f'{count} letter(s) deleted successfully.')
         
+        elif action == 'cancel':
+            reason = (request.POST.get('reason') or '').strip()[:1000]
+            for letter in letters:
+                if user_can_cancel_letter(request.user, letter) and letter.cancel(request.user, reason):
+                    count += 1
+            messages.success(
+                request,
+                f'{count} letter(s) cancelled (ተሰርዟል). Their numbers stay on record.',
+            )
+
         elif action == 'close':
             for letter in letters:
                 if user_can_close(request.user, letter):

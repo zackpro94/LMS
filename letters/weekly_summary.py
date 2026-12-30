@@ -18,7 +18,7 @@ from .notify import count_sent, deliver, site_url
 logger = logging.getLogger(__name__)
 
 NOTIFICATION_TYPE = 'weekly_summary'
-OPEN_EXCLUDED = ['CLOSED', 'ARCHIVED']
+OPEN_EXCLUDED = ['CLOSED', 'ARCHIVED', 'CANCELLED']
 
 
 def summary_recipients():

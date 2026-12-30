@@ -599,6 +599,7 @@ body {
 .badge-status--responded  { background: rgba(16,185,129,0.12); color: #059669; }
 .badge-status--closed     { background: rgba(100,116,139,0.12);color: #64748b; }
 .badge-status--archived   { background: rgba(30,41,59,0.12);   color: #334155; }
+.badge-status--cancelled  { background: rgba(220,38,38,0.12);  color: #b91c1c; }
 
 /* ----- Priority Badges ----- */
 .badge-priority {

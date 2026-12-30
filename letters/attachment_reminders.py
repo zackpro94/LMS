@@ -20,7 +20,7 @@ from .models import Letter, Notification, SystemSetting
 logger = logging.getLogger(__name__)
 
 NOTIFICATION_TYPE = 'missing_attachment'
-SKIPPED_STATUSES = ['ARCHIVED']
+SKIPPED_STATUSES = ['ARCHIVED', 'CANCELLED']
 MAX_LISTED = 10  # letters spelled out per digest; the rest are counted
 
 
