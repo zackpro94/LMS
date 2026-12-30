@@ -14,11 +14,12 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from .models import ActionLog, ApiKey, Letter
+from .models import ActionLog, ApiKey, Attachment, Letter
 
 logger = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = 20_000
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
 
 def _error(message, status, field=None):
@@ -241,3 +242,93 @@ def create_outgoing_letter(request):
 
     _notify_assignee(letter)
     return JsonResponse({**_letter_payload(letter), 'created': True}, status=201)
+
+
+def _safe_pdf_name(letter):
+    """A file name built from the reference number, never from caller input alone."""
+    import re
+    base = letter.reference_no or f'letter-{letter.pk}'
+    base = re.sub(r'[^A-Za-z0-9._-]+', '-', base).strip('-') or f'letter-{letter.pk}'
+    return f'{base}.pdf'
+
+
+@csrf_exempt
+@require_http_methods(['POST'])
+def attach_letter_pdf(request, letter_id):
+    """
+    Attach a PDF to an outgoing letter that this same API key registered.
+    Send it as multipart/form-data with the file in the ``file`` field.
+    Optional ``subject`` and ``recipient`` fields update the letter when they
+    were changed in the calling app after the number was given.
+    """
+    api_key = _authenticate(request)
+    if not api_key:
+        return _error('Invalid or missing API key', 401)
+
+    letter = Letter.objects.filter(
+        pk=letter_id,
+        direction=Letter.OUTGOING,
+        assigned_department=api_key.department,
+        external_ref__startswith=f'{api_key.pk}:',
+    ).first()
+    if not letter:
+        # Same answer for "doesn't exist" and "not yours", so ids can't be probed.
+        return _error('Letter not found', 404)
+
+    upload = request.FILES.get('file')
+    if not upload:
+        return _error('Send the PDF in the "file" field', 400, field='file')
+    if upload.size > MAX_ATTACHMENT_BYTES:
+        return _error(
+            f'The PDF must be at most {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB', 413, field='file',
+        )
+    if upload.size == 0:
+        return _error('The file is empty', 400, field='file')
+    head = upload.read(5)
+    upload.seek(0)
+    if head != b'%PDF-':
+        return _error('Only PDF files are accepted', 400, field='file')
+
+    changes = {}
+    try:
+        for field, max_length in (('subject', 300), ('recipient', 200)):
+            if field in request.POST:
+                value = _clean_text(request.POST, field, max_length, required=True)
+                if value != getattr(letter, field):
+                    changes[field] = value
+    except ValueError as exc:
+        field, message = exc.args
+        return _error(message, 400, field=field)
+
+    if changes:
+        old = {field: getattr(letter, field) for field in changes}
+        for field, value in changes.items():
+            setattr(letter, field, value)
+        letter.save(update_fields=[*changes, 'updated_at'])
+        ActionLog.objects.create(
+            letter=letter,
+            action='Letter details updated via API',
+            action_by=api_key.acting_user,
+            notes='; '.join(f'{field}: "{old[field]}" -> "{changes[field]}"' for field in changes),
+        )
+
+    upload.name = _safe_pdf_name(letter)
+    attachment = Attachment.objects.create(
+        letter=letter, file=upload, uploaded_by=api_key.acting_user,
+    )
+    ActionLog.objects.create(
+        letter=letter,
+        action='Attachment added via API',
+        action_by=api_key.acting_user,
+        notes=f'{attachment.filename} from {api_key.name}',
+    )
+    return JsonResponse({
+        'id': attachment.pk,
+        'letter_id': letter.pk,
+        'reference_no': letter.reference_no,
+        'filename': attachment.filename,
+        'size': upload.size,
+        'subject': letter.subject,
+        'recipient': letter.recipient,
+        'updated_fields': sorted(changes),
+    }, status=201)
