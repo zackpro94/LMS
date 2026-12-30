@@ -258,8 +258,6 @@ def attach_letter_pdf(request, letter_id):
     """
     Attach a PDF to an outgoing letter that this same API key registered.
     Send it as multipart/form-data with the file in the ``file`` field.
-    Optional ``subject`` and ``recipient`` fields update the letter when they
-    were changed in the calling app after the number was given.
     """
     api_key = _authenticate(request)
     if not api_key:
@@ -289,29 +287,6 @@ def attach_letter_pdf(request, letter_id):
     if head != b'%PDF-':
         return _error('Only PDF files are accepted', 400, field='file')
 
-    changes = {}
-    try:
-        for field, max_length in (('subject', 300), ('recipient', 200)):
-            if field in request.POST:
-                value = _clean_text(request.POST, field, max_length, required=True)
-                if value != getattr(letter, field):
-                    changes[field] = value
-    except ValueError as exc:
-        field, message = exc.args
-        return _error(message, 400, field=field)
-
-    if changes:
-        old = {field: getattr(letter, field) for field in changes}
-        for field, value in changes.items():
-            setattr(letter, field, value)
-        letter.save(update_fields=[*changes, 'updated_at'])
-        ActionLog.objects.create(
-            letter=letter,
-            action='Letter details updated via API',
-            action_by=api_key.acting_user,
-            notes='; '.join(f'{field}: "{old[field]}" -> "{changes[field]}"' for field in changes),
-        )
-
     upload.name = _safe_pdf_name(letter)
     attachment = Attachment.objects.create(
         letter=letter, file=upload, uploaded_by=api_key.acting_user,
@@ -328,7 +303,4 @@ def attach_letter_pdf(request, letter_id):
         'reference_no': letter.reference_no,
         'filename': attachment.filename,
         'size': upload.size,
-        'subject': letter.subject,
-        'recipient': letter.recipient,
-        'updated_fields': sorted(changes),
     }, status=201)

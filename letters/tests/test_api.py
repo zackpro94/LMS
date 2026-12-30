@@ -345,10 +345,10 @@ class ExternalLetterAttachmentApiTest(TestCase):
     def _url(self, letter_id=None):
         return reverse('letters:api_v1_letter_attachment', args=[letter_id or self.letter.pk])
 
-    def _upload(self, content=None, name='letter.pdf', key=None, letter_id=None, **fields):
+    def _upload(self, content=None, name='letter.pdf', key=None, letter_id=None):
         from django.core.files.uploadedfile import SimpleUploadedFile
 
-        data = dict(fields)
+        data = {}
         if content is not False:
             data['file'] = SimpleUploadedFile(name, self.PDF if content is None else content,
                                               content_type='application/pdf')
@@ -372,7 +372,6 @@ class ExternalLetterAttachmentApiTest(TestCase):
         self.assertTrue(
             ActionLog.objects.filter(letter=self.letter, action='Attachment added via API').exists()
         )
-        self.assertEqual(body['updated_fields'], [])
 
     def test_caller_file_name_is_not_used(self):
         self._upload(name='../../evil.exe.pdf')
@@ -414,31 +413,3 @@ class ExternalLetterAttachmentApiTest(TestCase):
     def test_get_not_allowed(self):
         response = self.client.get(self._url(), HTTP_AUTHORIZATION=f'Bearer {self.raw_key}')
         self.assertEqual(response.status_code, 405)
-
-    def test_updates_changed_subject_and_recipient(self):
-        response = self._upload(subject='Bid documents, corrected', recipient='Customs, Bole branch')
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()['updated_fields'], ['recipient', 'subject'])
-        self.letter.refresh_from_db()
-        self.assertEqual(self.letter.subject, 'Bid documents, corrected')
-        self.assertEqual(self.letter.recipient, 'Customs, Bole branch')
-        self.assertTrue(self.letter.reference_no.startswith('AE/FIN/0001/'))
-        log = ActionLog.objects.get(letter=self.letter, action='Letter details updated via API')
-        self.assertIn('Customs, Adama branch', log.notes)
-
-    def test_same_subject_and_recipient_change_nothing(self):
-        response = self._upload(subject='Bid documents', recipient='Customs, Adama branch')
-        self.assertEqual(response.json()['updated_fields'], [])
-        self.assertFalse(
-            ActionLog.objects.filter(letter=self.letter, action='Letter details updated via API').exists()
-        )
-
-    def test_bad_subject_rejected_before_saving(self):
-        response = self._upload(subject='   ')
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()['field'], 'subject')
-        response = self._upload(recipient='x' * 201)
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(self.letter.attachments.count(), 0)
-        self.letter.refresh_from_db()
-        self.assertEqual(self.letter.subject, 'Bid documents')
