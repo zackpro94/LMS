@@ -409,6 +409,16 @@
     .lf-submit-bar .btn { width: 100%; }
     .lf-section__body { padding: 1.1rem 0.9rem; }
   }
+  .ocr-field-highlight {
+    animation: ocrPulse 2.5s ease-out;
+    border-color: #198754 !important;
+    box-shadow: 0 0 0 0.25rem rgba(25, 135, 84, 0.25) !important;
+  }
+  @keyframes ocrPulse {
+    0% { background-color: rgba(25, 135, 84, 0.25); }
+    50% { background-color: rgba(25, 135, 84, 0.1); }
+    100% { background-color: transparent; }
+  }
 </style>
 {% endblock %}
 
@@ -452,7 +462,7 @@
             <input type="file" id="ocr-file-input" accept=".pdf,.png,.jpg,.jpeg,.webp,.tiff,.bmp" class="d-none">
             <button type="button" id="btn-ocr-scan" class="lf-quick-btn" title="Scan document to auto-fill fields">
               <i class="bi bi-lightning-charge-fill text-warning"></i>
-              <span id="ocr-btn-text">Auto-Fill via OCR</span>
+              <span id="ocr-btn-text">Auto-Fill from Scan</span>
               <span id="ocr-spinner" class="spinner-border spinner-border-sm d-none ms-1" role="status" aria-hidden="true"></span>
             </button>
           </div>
@@ -1096,10 +1106,18 @@
       previewModal = new bootstrap.Modal(previewModalEl);
     }
 
-    if (btnScan) {
+    const OCR_BTN_LABEL = 'Auto-Fill from Scan';
+    if (btnText) btnText.textContent = OCR_BTN_LABEL;
+
+    if (btnScan && fileInput) {
       btnScan.addEventListener('click', function(e) {
         e.preventDefault();
-        showOcrAlert('warning', '<i class="bi bi-info-circle-fill me-2"></i>OCR Auto-Fill feature is currently not available.');
+        fileInput.value = '';
+        fileInput.click();
+      });
+
+      fileInput.addEventListener('change', function() {
+        if (fileInput.files && fileInput.files[0]) handleOcrFile(fileInput.files[0]);
       });
 
       const sectionHeader = btnScan.closest ? btnScan.closest('.lf-section__header') : null;
@@ -1119,9 +1137,112 @@
           });
         });
         sectionHeader.addEventListener('drop', (e) => {
-          showOcrAlert('warning', '<i class="bi bi-info-circle-fill me-2"></i>OCR Auto-Fill feature is currently not available.');
+          const files = e.dataTransfer ? e.dataTransfer.files : null;
+          if (files && files[0]) handleOcrFile(files[0]);
         });
       }
+    }
+
+    function currentDirection() {
+      const directionInput = document.getElementById('id_direction');
+      return directionInput && directionInput.value ? directionInput.value.toUpperCase() : 'INCOMING';
+    }
+
+    function resetScanButton() {
+      btnScan.disabled = false;
+      spinner.classList.add('d-none');
+      btnText.textContent = OCR_BTN_LABEL;
+    }
+
+    function handleOcrFile(file) {
+      if (!btnScan) return;
+      btnScan.disabled = true;
+      spinner.classList.remove('d-none');
+      btnText.textContent = 'Reading letter...';
+      resultAlert.classList.add('d-none');
+
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('direction', currentDirection());
+
+      const csrfInput = document.querySelector('[name=csrfmiddlewaretoken]');
+      const csrfToken = csrfInput ? csrfInput.value : '';
+
+      fetch('{% url "letters:ocr_extract" %}', {
+        method: 'POST',
+        body: formData,
+        headers: { 'X-CSRFToken': csrfToken },
+        credentials: 'same-origin'
+      })
+      .then(response => response.json())
+      .then(data => {
+        resetScanButton();
+
+        if (!data.success) {
+          showOcrAlert('danger', '<i class="bi bi-exclamation-triangle-fill me-2"></i>' + escapeHtml(data.error || 'Could not read the letter.'));
+          return;
+        }
+
+        const fields = data.fields || {};
+        document.getElementById('preview-sender').value = fields.sender || '';
+        document.getElementById('preview-recipient').value = fields.recipient || '';
+        document.getElementById('preview-attention').value = fields.attention_to || '';
+        document.getElementById('preview-subject').value = fields.subject || '';
+        document.getElementById('preview-date').value = fields.date || '';
+        document.getElementById('preview-refno').value = fields.reference_no || '';
+        document.getElementById('preview-raw-text').textContent = data.raw_text_snippet || 'No text available.';
+
+        if (data.warning) {
+          showOcrAlert('warning', '<i class="bi bi-info-circle-fill me-2"></i>' + escapeHtml(data.warning));
+        }
+
+        if (previewModal) {
+          previewModal.show();
+        } else if (previewModalEl && typeof bootstrap !== 'undefined') {
+          new bootstrap.Modal(previewModalEl).show();
+        }
+      })
+      .catch(err => {
+        resetScanButton();
+        showOcrAlert('danger', '<i class="bi bi-exclamation-octagon-fill me-2"></i>Error reading file: ' + escapeHtml(err.message));
+      });
+    }
+
+    if (btnApply) {
+      btnApply.addEventListener('click', function() {
+        let filledCount = 0;
+        const filledNames = [];
+
+        function applyVal(id, val, label) {
+          if (!val) return;
+          const input = document.getElementById(id);
+          if (!input || input.readOnly || input.disabled) return;
+          input.value = val;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          input.classList.remove('ocr-field-highlight');
+          void input.offsetWidth;
+          input.classList.add('ocr-field-highlight');
+          filledCount++;
+          filledNames.push(label);
+        }
+
+        applyVal('id_sender', document.getElementById('preview-sender').value.trim(), 'Sender');
+        applyVal('id_recipient', document.getElementById('preview-recipient').value.trim(), 'Recipient');
+        applyVal('id_attention_to', document.getElementById('preview-attention').value.trim(), 'Attention');
+        applyVal('id_subject', document.getElementById('preview-subject').value.trim(), 'Subject');
+        applyVal('id_date', document.getElementById('preview-date').value.trim(), 'Date');
+        applyVal('id_reference_no', document.getElementById('preview-refno').value.trim(), 'Reference No');
+
+        const modalInst = bootstrap.Modal.getInstance(previewModalEl);
+        if (modalInst) modalInst.hide();
+
+        if (filledCount > 0) {
+          showOcrAlert('success', '<i class="bi bi-check-circle-fill me-2"></i>Filled <strong>' + filledCount + '</strong> field(s): ' + filledNames.join(', ') + '. Please check them before saving.');
+        } else {
+          showOcrAlert('warning', '<i class="bi bi-info-circle-fill me-2"></i>No values were applied to the form.');
+        }
+      });
     }
 
     function showOcrAlert(type, htmlContent) {
