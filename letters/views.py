@@ -2973,21 +2973,49 @@ class OcrExtractView(LoginRequiredMixin, View):
         if uploaded_file.size > 15 * 1024 * 1024:
             return JsonResponse({'success': False, 'error': 'File size exceeds 15 MB limit.'}, status=400)
 
+        direction = request.POST.get('direction', 'INCOMING').upper()
+        ai_warning = None
+
+        # 1. Gemini Flash reads the page itself (handles Amharic far better than OCR).
+        from .gemini_scan import GeminiScanError, extract_letter_fields_with_gemini, gemini_scan_available
+        if gemini_scan_available():
+            try:
+                fields, header_text, model_name = extract_letter_fields_with_gemini(
+                    uploaded_file, uploaded_file.name, direction=direction
+                )
+                return JsonResponse({
+                    'success': True,
+                    'engine': 'gemini',
+                    'fields': fields,
+                    'raw_text_snippet': header_text[:1500],
+                    'warning': None,
+                })
+            except GeminiScanError as e:
+                logger.warning(f"Gemini letter scan failed, falling back to OCR: {e}")
+                ai_warning = 'AI reading was not available, so basic OCR was used. Please check every field.'
+            except Exception as e:
+                logger.error(f"Gemini letter scan error, falling back to OCR: {type(e).__name__}")
+                ai_warning = 'AI reading was not available, so basic OCR was used. Please check every field.'
+
+        # 2. Fallback: plain OCR + text parsing.
         try:
             from .ocr_utils import extract_text_from_file, parse_letter_fields
 
-            direction = request.POST.get('direction', 'INCOMING').upper()
+            uploaded_file.seek(0)
             raw_text, error_msg = extract_text_from_file(uploaded_file, uploaded_file.name)
             if error_msg and not raw_text:
+                if ai_warning:
+                    error_msg = 'Could not read this letter right now. Please try again or fill the fields by hand.'
                 return JsonResponse({'success': False, 'error': error_msg}, status=400)
 
             fields = parse_letter_fields(raw_text, direction=direction)
-            
+
             return JsonResponse({
                 'success': True,
+                'engine': 'ocr',
                 'fields': fields,
                 'raw_text_snippet': raw_text[:500] if raw_text else '',
-                'warning': error_msg if error_msg else None
+                'warning': ai_warning or error_msg or None
             })
         except Exception as e:
             logger.error(f"OCR extraction error: {str(e)}")
