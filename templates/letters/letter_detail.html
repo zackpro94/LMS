@@ -463,6 +463,11 @@
           <a href="{% url 'letters:letter_pdf' letter.pk %}?download=1" class="btn btn-sm btn-outline-secondary">
             <i class="bi bi-download"></i> Download
           </a>
+          {% if can_edit and not letter.is_cancelled %}
+          <a href="{% url 'letters:letter_write_edit' letter.pk %}" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-pencil-square"></i> Edit letter text
+          </a>
+          {% endif %}
           {% if can_edit and not letter.is_cancelled and letter.reference_no %}
           <form method="post" action="{% url 'letters:letter_pdf_attach' letter.pk %}" class="d-inline">
             {% csrf_token %}
@@ -480,6 +485,13 @@
         <p class="small text-muted mb-3"><i class="bi bi-info-circle me-1"></i>Hardcopy letter: no PDF is attached automatically. Use "Attach PDF" if you want one.</p>
         {% endif %}
         <div class="letter-body-view ck-content">{{ letter.safe_body_html|safe }}</div>
+      </div>
+    </div>
+    {% elif letter.direction == 'OUTGOING' and not letter.is_old_archive and not letter.is_cancelled and can_edit %}
+    <div class="card card-glass mb-4" id="letter-content">
+      <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <span class="small text-muted"><i class="bi bi-file-richtext me-1"></i>This letter has no text in LMS yet. You can write it in the letter editor; the reference number stays {{ letter.reference_no }}.</span>
+        <a href="{% url 'letters:letter_write_edit' letter.pk %}" class="btn btn-sm btn-outline-primary"><i class="bi bi-pencil-square"></i> Write the letter</a>
       </div>
     </div>
     {% endif %}

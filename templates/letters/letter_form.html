@@ -183,9 +183,9 @@
   /* --- Form Inputs & Selects Polish --- */
   .lf-section .form-control,
   .lf-section .form-select,
-  .lf-section input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]):not(.ck-input),
+  .lf-section input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]),
   .lf-section select,
-  .lf-section textarea:not(.ck-input) {
+  .lf-section textarea {
     width: 100%;
     border-radius: 10px;
     padding: 0.65rem 0.95rem;
@@ -381,9 +381,9 @@
   }
   [data-bs-theme="dark"] .lf-section .form-control,
   [data-bs-theme="dark"] .lf-section .form-select,
-  [data-bs-theme="dark"] .lf-section input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]):not(.ck-input),
+  [data-bs-theme="dark"] .lf-section input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]),
   [data-bs-theme="dark"] .lf-section select,
-  [data-bs-theme="dark"] .lf-section textarea:not(.ck-input) {
+  [data-bs-theme="dark"] .lf-section textarea {
     background: #0f172a;
     border-color: #334155;
     color: #f8fafc;
@@ -420,67 +420,6 @@
     100% { background-color: transparent; }
   }
 </style>
-{% if form.body_html %}
-<link rel="stylesheet" href="{% static 'vendor/ckeditor5/ckeditor5.css' %}">
-<link rel="stylesheet" href="{% static 'vendor/ckeditor5/ckeditor5-content.css' %}">
-<style>
-  /* ===== Letter editor (CKEditor 5, GPL build served from static/vendor) ===== */
-  @font-face { font-family: 'LMS Letter Sans'; src: url("{% static 'fonts/LMSLetterSans-Regular.ttf' %}") format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }
-  @font-face { font-family: 'LMS Letter Sans'; src: url("{% static 'fonts/LMSLetterSans-Bold.ttf' %}") format('truetype'); font-weight: 700; font-style: normal; font-display: swap; }
-  @font-face { font-family: 'LMS Letter Sans'; src: url("{% static 'fonts/LMSLetterSans-Italic.ttf' %}") format('truetype'); font-weight: 400; font-style: italic; font-display: swap; }
-  @font-face { font-family: 'LMS Letter Sans'; src: url("{% static 'fonts/LMSLetterSans-BoldItalic.ttf' %}") format('truetype'); font-weight: 700; font-style: italic; font-display: swap; }
-  @font-face { font-family: 'LMS Letter Serif'; src: url("{% static 'fonts/LMSLetterSerif-Regular.ttf' %}") format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }
-  @font-face { font-family: 'LMS Letter Serif'; src: url("{% static 'fonts/LMSLetterSerif-Bold.ttf' %}") format('truetype'); font-weight: 700; font-style: normal; font-display: swap; }
-  @font-face { font-family: 'LMS Letter Serif'; src: url("{% static 'fonts/LMSLetterSerif-Italic.ttf' %}") format('truetype'); font-weight: 400; font-style: italic; font-display: swap; }
-  @font-face { font-family: 'LMS Letter Serif'; src: url("{% static 'fonts/LMSLetterSerif-BoldItalic.ttf' %}") format('truetype'); font-weight: 700; font-style: italic; font-display: swap; }
-
-  .lf-section__icon--letter { background: rgba(79, 70, 229, 0.1); color: #4f46e5; }
-
-  .lw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
-  .lw-bar__hint { font-size: 0.78rem; color: var(--text-secondary, #64748b); }
-  .lw-badge { font-size: 0.72rem; font-weight: 600; border-radius: 20px; padding: 4px 10px; }
-  .lw-badge--digital { background: rgba(16, 185, 129, 0.12); color: #047857; }
-  .lw-badge--hardcopy { background: rgba(100, 116, 139, 0.14); color: #475569; }
-
-  .lw-toolbar { position: sticky; top: 0; z-index: 20; border-radius: 12px 12px 0 0; overflow: hidden; }
-  .lw-toolbar .ck.ck-toolbar { border: 1px solid var(--border-color, #e2e8f0); border-bottom: 0; background: var(--bg-subtle, #f8fafc); border-radius: 12px 12px 0 0; }
-
-  .lw-desk { background: #e9edf3; border: 1px solid var(--border-color, #e2e8f0); border-radius: 0 0 12px 12px;
-             padding: 28px 12px; max-height: 80vh; overflow: auto; }
-  .lw-page { background: #fff; color: #111; width: 210mm; max-width: 100%; min-height: 297mm; margin: 0 auto;
-             padding: 16mm 20mm 22mm; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12), 0 12px 28px rgba(15, 23, 42, 0.10);
-             font-family: 'LMS Letter Sans', 'Nyala', 'Noto Sans Ethiopic', sans-serif; font-size: 12pt; line-height: 1.45; }
-  .lw-head { display: flex; align-items: center; gap: 10px; }
-  .lw-head img { width: 54pt; height: auto; }
-  .lw-head__names { flex: 1; color: #0b3b8c; font-weight: 700; line-height: 1.2; }
-  .lw-head__am { font-size: 17pt; }
-  .lw-head__en { font-size: 11pt; letter-spacing: 1pt; }
-  .lw-head__meta { text-align: right; font-size: 11pt; line-height: 1.6; white-space: nowrap; }
-  .lw-pending { color: #b45309; }
-  .lw-rule { border-bottom: 1.5pt solid #0b3b8c; margin: 6pt 0 14pt; }
-  .lw-to { margin: 0 0 2pt; }
-  .lw-to-name { font-weight: 700; margin: 0 0 10pt; white-space: pre-line; }
-  .lw-subject { text-align: center; font-weight: 700; text-decoration: underline; margin: 6pt 0 12pt; }
-  .lw-placeholder { color: #94a3b8; font-weight: 400; text-decoration: none; }
-  .lw-auto-note { font-size: 0.72rem; color: #64748b; text-align: center; margin: -6pt 0 10pt; font-family: system-ui, sans-serif; }
-
-  .lw-page .ck.ck-editor__editable_inline { min-height: 150mm; padding: 0; border: 1px dashed transparent; overflow: visible; }
-  .lw-page .ck.ck-editor__editable_inline.ck-focused { border-color: transparent; box-shadow: none; }
-  .lw-page .ck-content { font-family: 'LMS Letter Sans', sans-serif; font-size: 12pt; line-height: 1.45; color: #111; }
-  .lw-page .ck-content p { margin: 0 0 6pt; }
-  .lw-page .ck-content .table table td, .lw-page .ck-content .table table th { border-color: #999; }
-  .lw-page .ck-content .page-break { margin: 12mm -20mm; }
-  .lw-page .ck-placeholder::before { color: #94a3b8; }
-
-  .lw-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 0.5rem;
-             font-size: 0.76rem; color: var(--text-secondary, #64748b); }
-
-  [data-bs-theme="dark"] .lw-desk { background: #0f172a; }
-  [data-bs-theme="dark"] .lw-toolbar .ck.ck-toolbar { background: #1e293b; }
-
-  @media (max-width: 800px) { .lw-page { padding: 10mm 8mm; min-height: 0; } .lw-head__meta { white-space: normal; } }
-</style>
-{% endif %}
 {% endblock %}
 
 {% block content %}
@@ -714,70 +653,6 @@
         </div>
       </div>
 
-      {% if form.body_html %}
-      <!-- ===== SECTION 2b: The letter itself (letter editor) ===== -->
-      <div class="lf-section" id="section-letter" data-step="2">
-        <div class="lf-section__header" onclick="toggleSection(this)">
-          <span class="lf-section__icon lf-section__icon--letter">
-            <i class="bi bi-file-richtext-fill"></i>
-          </span>
-          <div>
-            <h6 class="lf-section__title">Write the Letter (ደብዳቤ ይጻፉ)</h6>
-            <p class="lf-section__subtitle">Word-like editor. LMS prints the letterhead, reference number, date, recipient and subject for you.</p>
-          </div>
-          <i class="bi bi-chevron-down lf-section__chevron"></i>
-        </div>
-        <div class="lf-section__body">
-          <div class="lw-bar">
-            <span id="lw-type-badge" class="lw-badge lw-badge--digital"></span>
-            <span class="lw-bar__hint" id="lw-type-hint"></span>
-            <div class="ms-auto d-flex gap-2 flex-wrap">
-              <button type="button" class="lf-quick-btn" id="lw-insert-template" title="Start from a standard letter layout">
-                <i class="bi bi-file-earmark-text"></i> Standard letter
-              </button>
-              <button type="submit" class="lf-quick-btn" id="lw-preview-pdf" data-letter-preview="1"
-                      formaction="{% url 'letters:letter_pdf_preview' %}" formtarget="_blank" formnovalidate
-                      title="Open the letter as PDF in a new tab. Nothing is saved.">
-                <i class="bi bi-file-earmark-pdf"></i> Preview PDF
-              </button>
-            </div>
-          </div>
-          {% if form.instance.pk %}<input type="hidden" name="letter_pk" value="{{ form.instance.pk }}">{% endif %}
-
-          <div class="lw-toolbar" id="letter-editor-toolbar"></div>
-          <div class="lw-desk">
-            <div class="lw-page" id="lw-page">
-              <div class="lw-head">
-                <img src="{% static 'img/letterhead-logo.png' %}" alt="">
-                <div class="lw-head__names">
-                  <div class="lw-head__am">ኦክሽን ኢትዮጵያ</div>
-                  <div class="lw-head__en">AUCTION ETHIOPIA</div>
-                </div>
-                <div class="lw-head__meta">
-                  ቁጥር፦ <span id="lw-ref" data-existing="{{ form.instance.reference_no|default:'' }}"></span><br>
-                  ቀን፦ <span id="lw-date"></span>
-                </div>
-              </div>
-              <div class="lw-rule"></div>
-              <p class="lw-to" id="lw-to-prefix">ለ</p>
-              <p class="lw-to-name" id="lw-to"></p>
-              <p class="lw-to" id="lw-attn" style="display:none"></p>
-              <p class="lw-subject" id="lw-subject"></p>
-              <p class="lw-auto-note"><i class="bi bi-magic"></i> The lines above come from the fields above and are printed on the PDF. Start writing below.</p>
-              <div id="letter-editor"></div>
-            </div>
-          </div>
-          <div class="lw-foot">
-            <span><i class="bi bi-shield-check me-1"></i>Pictures are kept inside the letter. Tables, fonts, colours and page breaks print as you see them.</span>
-            <span id="lw-word-count"></span>
-          </div>
-          {{ form.body_html }}
-          {% for error in form.body_html.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
-          <noscript><div class="text-danger small mt-2">The letter editor needs JavaScript.</div></noscript>
-        </div>
-      </div>
-      {% endif %}
-
       <!-- ===== SECTION 3: Assignment & Workflow ===== -->
       <div class="lf-section" id="section-workflow" data-step="3">
         <div class="lf-section__header" onclick="toggleSection(this)">
@@ -992,7 +867,7 @@
 
     // Apply Bootstrap classes to raw Django form widgets
     document.querySelectorAll('.lf-section select').forEach(el => el.classList.add('form-select'));
-    document.querySelectorAll('.lf-section input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="submit"]):not([type="button"]):not(.ck-input), .lf-section textarea:not(.ck-input)').forEach(el => el.classList.add('form-control'));
+    document.querySelectorAll('.lf-section input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="submit"]):not([type="button"]), .lf-section textarea').forEach(el => el.classList.add('form-control'));
 
     // === Attach Autocomplete Datalists ===
     const senderInput = document.getElementById('id_sender');
@@ -1151,8 +1026,6 @@
     const regForm = document.getElementById('letter-reg-form');
     if (regForm) {
       regForm.addEventListener('submit', function(e) {
-        // "Preview PDF" opens a new tab; it saves nothing, so skip checks and the spinner.
-        if (e.submitter && e.submitter.dataset && e.submitter.dataset.letterPreview) return;
         const requiredInputs = regForm.querySelectorAll('input[required], select[required], textarea[required]');
         let firstInvalid = null;
 
@@ -1531,206 +1404,4 @@
   });
 </script>
 <script src="{% static 'js/ethiopian_calendar.js' %}"></script>
-{% if form.body_html %}
-<script src="{% static 'vendor/ckeditor5/ckeditor5.umd.js' %}"></script>
-<script>
-(function () {
-  const source = document.getElementById('id_body_html');
-  const holder = document.getElementById('letter-editor');
-  if (!source || !holder || !window.CKEDITOR) return;
-
-  const {
-    DecoupledEditor, Essentials, Paragraph, Heading, Bold, Italic, Underline, Strikethrough,
-    Subscript, Superscript, FontFamily, FontSize, FontColor, FontBackgroundColor, Alignment,
-    List, ListProperties, Indent, IndentBlock, BlockQuote, Link, AutoLink, HorizontalLine,
-    PageBreak, Table, TableToolbar, TableProperties, TableCellProperties, TableColumnResize,
-    TableCaption, Image, ImageToolbar, ImageCaption, ImageStyle, ImageResize, ImageUpload,
-    ImageInsert, Base64UploadAdapter, RemoveFormat, FindAndReplace, SpecialCharacters,
-    SpecialCharactersEssentials, PasteFromOffice, Autoformat, SelectAll, Undo, WordCount
-  } = window.CKEDITOR;
-
-  const sizes = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 36].map(function (pt) {
-    return { title: String(pt), model: pt + 'pt', view: { name: 'span', styles: { 'font-size': pt + 'pt' } } };
-  });
-  const palette = [
-    { color: '#111111', label: 'Black' }, { color: '#475569', label: 'Grey' },
-    { color: '#0b3b8c', label: 'AE blue' }, { color: '#1d4ed8', label: 'Blue' },
-    { color: '#047857', label: 'Green' }, { color: '#b45309', label: 'Orange' },
-    { color: '#b91c1c', label: 'Red' }, { color: '#6d28d9', label: 'Purple' },
-    { color: '#ffffff', label: 'White', hasBorder: true }
-  ];
-
-  DecoupledEditor.create(holder, {
-    licenseKey: 'GPL',
-    plugins: [
-      Essentials, Paragraph, Heading, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
-      FontFamily, FontSize, FontColor, FontBackgroundColor, Alignment, List, ListProperties,
-      Indent, IndentBlock, BlockQuote, Link, AutoLink, HorizontalLine, PageBreak, Table,
-      TableToolbar, TableProperties, TableCellProperties, TableColumnResize, TableCaption, Image,
-      ImageToolbar, ImageCaption, ImageStyle, ImageResize, ImageUpload, ImageInsert,
-      Base64UploadAdapter, RemoveFormat, FindAndReplace, SpecialCharacters,
-      SpecialCharactersEssentials, PasteFromOffice, Autoformat, SelectAll, Undo, WordCount
-    ],
-    toolbar: {
-      items: [
-        'undo', 'redo', '|', 'heading', '|', 'fontFamily', 'fontSize', 'fontColor', 'fontBackgroundColor', '|',
-        'bold', 'italic', 'underline', 'strikethrough', 'subscript', 'superscript', 'removeFormat', '|',
-        'alignment', '|', 'bulletedList', 'numberedList', 'outdent', 'indent', '|',
-        'insertTable', 'insertImage', 'link', 'blockQuote', 'horizontalLine', 'pageBreak', 'specialCharacters', '|',
-        'findAndReplace', 'selectAll'
-      ],
-      shouldNotGroupWhenFull: false
-    },
-    placeholder: 'ደብዳቤውን እዚህ ይጻፉ… (Write the letter here)',
-    fontFamily: {
-      options: ['default', 'LMS Letter Sans, sans-serif', 'LMS Letter Serif, serif'],
-      supportAllValues: false
-    },
-    fontSize: { options: sizes, supportAllValues: false },
-    fontColor: { colors: palette, columns: 5 },
-    fontBackgroundColor: {
-      colors: [
-        { color: '#fef08a', label: 'Yellow' }, { color: '#bbf7d0', label: 'Green' },
-        { color: '#bfdbfe', label: 'Blue' }, { color: '#fecaca', label: 'Red' },
-        { color: '#e5e7eb', label: 'Grey' }
-      ],
-      columns: 5
-    },
-    heading: {
-      options: [
-        { model: 'paragraph', title: 'Paragraph', class: 'ck-heading_paragraph' },
-        { model: 'heading1', view: 'h2', title: 'Heading 1', class: 'ck-heading_heading1' },
-        { model: 'heading2', view: 'h3', title: 'Heading 2', class: 'ck-heading_heading2' },
-        { model: 'heading3', view: 'h4', title: 'Heading 3', class: 'ck-heading_heading3' }
-      ]
-    },
-    alignment: { options: ['left', 'center', 'right', 'justify'] },
-    list: { properties: { styles: true, startIndex: true, reversed: false } },
-    table: {
-      contentToolbar: ['tableColumn', 'tableRow', 'mergeTableCells', 'tableProperties', 'tableCellProperties', 'toggleTableCaption'],
-      tableProperties: { borderColors: palette, backgroundColors: palette },
-      tableCellProperties: { borderColors: palette, backgroundColors: palette }
-    },
-    image: {
-      toolbar: ['imageStyle:inline', 'imageStyle:block', 'imageStyle:side', '|', 'toggleImageCaption', 'imageTextAlternative', '|', 'resizeImage'],
-      insert: { integrations: ['upload'] },
-      upload: { types: ['jpeg', 'png', 'gif', 'webp'] }
-    },
-    link: { defaultProtocol: 'https://', addTargetToExternalLinks: true },
-    wordCount: {
-      onUpdate: function (stats) {
-        const el = document.getElementById('lw-word-count');
-        if (el) el.textContent = stats.words + ' words · ' + stats.characters + ' characters';
-      }
-    }
-  }).then(function (editor) {
-    document.getElementById('letter-editor-toolbar').appendChild(editor.ui.view.toolbar.element);
-    editor.setData(source.value || '');
-    const sync = function () { source.value = editor.getData(); };
-    editor.model.document.on('change:data', sync);
-    const form = source.form;
-    if (form) form.addEventListener('submit', sync, true);
-    window.lmsLetterEditor = editor;
-
-    const tpl = document.getElementById('lw-insert-template');
-    if (tpl) tpl.addEventListener('click', function () {
-      const standard =
-        '<p>[ሰላምታ ወይም መግቢያ]</p>' +
-        '<p style="text-align:justify;">[የደብዳቤው ዋና መልእክት እዚህ ይጻፉ።]</p>' +
-        '<p style="text-align:justify;">[ተጨማሪ ዝርዝር ወይም የሚጠየቀው ጉዳይ።]</p>' +
-        '<p>&nbsp;</p><p>ከሰላምታ ጋር</p><p>&nbsp;</p>' +
-        '<p><strong>[ስም]</strong></p><p>[የሥራ ኃላፊነት]</p>';
-      if (editor.getData().trim() && !window.confirm('Replace what you have written with the standard letter layout?')) return;
-      editor.setData(standard);
-      editor.editing.view.focus();
-    });
-  }).catch(function (err) {
-    console.error('Letter editor failed to start', err);
-    source.classList.remove('d-none');
-    source.rows = 14;
-  });
-
-  // ---- Live letterhead preview from the form fields ----
-  function val(id) { const el = document.getElementById(id); return el ? (el.value || '').trim() : ''; }
-  function setText(id, text, placeholder) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.textContent = text || placeholder || '';
-    el.classList.toggle('lw-placeholder', !text);
-  }
-  function pad(n) { return String(n).padStart(2, '0'); }
-
-  function refresh() {
-    let recipient = val('id_recipient');
-    let prefix = 'ለ';
-    const m = recipient.match(/^ለ\s*[:፦፡]?\s+|^ለ\s*[:፦፡]\s*/);
-    if (m) { recipient = recipient.slice(m[0].length); }
-    else if (recipient.startsWith('ለ')) { prefix = ''; }
-    const prefixEl = document.getElementById('lw-to-prefix');
-    if (prefixEl) prefixEl.style.display = prefix ? '' : 'none';
-    setText('lw-to', recipient, '[Recipient / ተቀባይ]');
-
-    const attn = val('id_attention_to');
-    const attnEl = document.getElementById('lw-attn');
-    if (attnEl) { attnEl.style.display = attn ? '' : 'none'; attnEl.textContent = 'ትኩረት፦ ' + attn; }
-
-    const subject = val('id_subject').replace(/^ጉዳዩ\s*[:፦፡\-–]*\s*/, '');
-    const subjEl = document.getElementById('lw-subject');
-    if (subjEl) {
-      subjEl.innerHTML = '';
-      subjEl.appendChild(document.createTextNode('ጉዳዩ፦ '));
-      const span = document.createElement('span');
-      span.textContent = subject || '[Subject / ጉዳይ]';
-      if (!subject) span.className = 'lw-placeholder';
-      subjEl.appendChild(span);
-    }
-
-    const refEl = document.getElementById('lw-ref');
-    if (refEl) {
-      const existing = refEl.getAttribute('data-existing');
-      if (existing) { refEl.textContent = existing; refEl.className = ''; refEl.style.fontWeight = '700'; }
-      else {
-        const dept = document.getElementById('id_assigned_department');
-        const opt = dept && dept.selectedIndex > 0 ? dept.options[dept.selectedIndex].text : '';
-        const code = (opt.match(/\(([^()]+)\)\s*$/) || [])[1];
-        const yy = pad(new Date().getFullYear() % 100);
-        refEl.textContent = code ? 'AE/' + code + '/····/' + yy + ' (ሲቀመጥ ይሰጣል)' : 'ሲቀመጥ ይሰጣል';
-        refEl.className = 'lw-pending';
-      }
-    }
-
-    const dateEl = document.getElementById('lw-date');
-    if (dateEl) {
-      let text = '';
-      const cal = window.EthiopianCalendar;
-      const greg = cal ? cal.parseGregorianInput(val('id_date')) : null;
-      const eth = greg ? cal.gregorianToEthiopian(greg.year, greg.month, greg.day) : null;
-      if (eth) text = pad(eth.day) + '/' + pad(eth.month) + '/' + eth.year + ' ዓ.ም';
-      setText('lw-date', text, '—');
-    }
-
-    const type = document.getElementById('id_letter_type');
-    const digital = !type || type.value === 'DIGITAL';
-    const badge = document.getElementById('lw-type-badge');
-    const hint = document.getElementById('lw-type-hint');
-    if (badge) {
-      badge.textContent = digital ? 'Digital' : 'Hardcopy';
-      badge.className = 'lw-badge ' + (digital ? 'lw-badge--digital' : 'lw-badge--hardcopy');
-    }
-    if (hint) hint.textContent = digital
-      ? 'When you save, LMS gives the reference number and attaches this letter as a PDF.'
-      : 'Hardcopy: no PDF is attached automatically. You can still attach or print it from the letter page.';
-  }
-
-  ['id_recipient', 'id_attention_to', 'id_subject', 'id_date', 'id_ethiopian_date', 'id_assigned_department', 'id_letter_type']
-    .forEach(function (id) {
-      const el = document.getElementById(id);
-      if (el) { el.addEventListener('input', refresh); el.addEventListener('change', refresh); }
-    });
-  document.addEventListener('DOMContentLoaded', refresh);
-  refresh();
-  setTimeout(refresh, 400);
-})();
-</script>
-{% endif %}
 {% endblock %}

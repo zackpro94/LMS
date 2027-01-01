@@ -31,7 +31,7 @@ from django.utils.timesince import timesince
 from .filters import LetterFilter
 from .forms import (
     ActionLogForm, AttachmentForm, LetterForm, DepartmentForm, CategoryForm, StaffForm,
-    IncomingLetterForm, OutgoingLetterForm, UserProfileForm, UserPreferencesForm, CustomPasswordChangeForm,
+    IncomingLetterForm, OutgoingLetterForm, LetterWriteForm, UserProfileForm, UserPreferencesForm, CustomPasswordChangeForm,
     OldArchiveIncomingForm, OldArchiveOutgoingForm, OldArchiveExcelImportForm,
     ForwardLetterForm, AttachmentReminderSettingsForm, DueReminderSettingsForm, WeeklySummarySettingsForm,
 )
@@ -1126,6 +1126,53 @@ class LetterUpdateView(LoginRequiredMixin, CanEditLetterMixin, UpdateView):
             ctx['common_recipients'] = []
         return ctx
 
+
+
+# ---------------------------------------------------------------------------
+# Write Letter: the letter editor on its own page
+# ---------------------------------------------------------------------------
+class LetterWriteView(OutgoingLetterCreateView):
+    """Write an outgoing letter in the editor; saving registers it with its number."""
+    form_class = LetterWriteForm
+    template_name = 'letters/letter_write.html'
+
+    def get_initial(self):
+        return {'direction': Letter.OUTGOING, 'date': timezone.localdate()}
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx['form_title'] = 'Write Letter'
+        return ctx
+
+    def get_success_url(self):
+        return self.object.get_absolute_url()
+
+
+class LetterWriteEditView(LetterUpdateView):
+    """Change the text of an outgoing letter in the editor (same page as Write Letter)."""
+
+    def dispatch(self, request, *args, **kwargs):
+        letter = Letter.objects.filter(pk=kwargs.get('pk')).only(
+            'pk', 'direction', 'is_old_archive', 'status',
+        ).first()
+        if letter and (letter.direction != Letter.OUTGOING or letter.is_old_archive):
+            messages.info(request, 'Only outgoing letters are written in the letter editor.')
+            return redirect('letters:letter_detail', pk=letter.pk)
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form_class(self):
+        return LetterWriteForm
+
+    def get_template_names(self):
+        return ['letters/letter_write.html']
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx['form_title'] = f'Edit Letter: {self.object.reference_no}'
+        return ctx
+
+    def get_success_url(self):
+        return self.object.get_absolute_url()
 
 class LetterDeleteView(LoginRequiredMixin, DeleteView):
     """Delete a letter - only for superusers."""
