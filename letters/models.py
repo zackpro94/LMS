@@ -368,6 +368,11 @@ class Letter(models.Model):
         limit_choices_to={'kind': 'SIGNATURE'},
         help_text='Signature printed on the letter PDF.',
     )
+    attach_pdf = models.BooleanField(
+        default=True,
+        help_text='Digital letters written in the letter editor: save the letter PDF in the '
+                  'attachments when it is saved. Untick to keep the letter without that attachment.',
+    )
     include_file_copy = models.BooleanField(
         default=False,
         help_text='When printing, add a copy of the letter without the letterhead for the file (ግልባጭ).',

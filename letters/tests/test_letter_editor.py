@@ -204,6 +204,7 @@ class LetterEditorViewTest(LetterStorageMixin, TestCase):
             'status': Letter.DRAFTED,
             'body_html': BODY,
             'letter_language': Letter.AMHARIC,
+            'attach_pdf': 'on',
         }
         data.update(overrides)
         return self.client.post(reverse('letters:letter_write'), data)
@@ -340,7 +341,7 @@ class LetterEditorViewTest(LetterStorageMixin, TestCase):
             'attention_to': letter.attention_to, 'subject': letter.subject,
             'priority': letter.priority, 'assigned_department': self.dept.pk,
             'assigned_person': self.user.pk, 'status': letter.status, 'body_html': letter.body_html,
-            'letter_language': letter.letter_language,
+            'letter_language': letter.letter_language, 'attach_pdf': 'on',
         }
         data.update(overrides)
         return self.client.post(reverse(view, args=[letter.pk]), data)
@@ -518,7 +519,7 @@ class LetterLanguageTest(LetterStorageMixin, TestCase):
 
     def test_write_english_letter_attaches_english_pdf(self):
         self.client.post(reverse('letters:letter_write'), {
-            'direction': Letter.OUTGOING, 'letter_language': Letter.ENGLISH, 'letter_type': Letter.DIGITAL,
+            'direction': Letter.OUTGOING, 'attach_pdf': 'on', 'letter_language': Letter.ENGLISH, 'letter_type': Letter.DIGITAL,
             'date': self.day.isoformat(), 'recipient': 'Ethio Telecom', 'subject': 'Bid',
             'priority': Letter.NORMAL, 'assigned_department': self.dept.pk, 'assigned_person': self.user.pk,
             'status': Letter.DRAFTED, 'body_html': '<p>Dear Sir/Madam,</p>',
@@ -535,7 +536,7 @@ class LetterLanguageTest(LetterStorageMixin, TestCase):
         letter.save()
         sync_letter_pdf(letter, self.user)
         data = {
-            'direction': Letter.OUTGOING, 'letter_language': Letter.ENGLISH, 'letter_type': Letter.DIGITAL,
+            'direction': Letter.OUTGOING, 'attach_pdf': 'on', 'letter_language': Letter.ENGLISH, 'letter_type': Letter.DIGITAL,
             'date': self.day.isoformat(), 'recipient': letter.recipient, 'attention_to': letter.attention_to,
             'subject': letter.subject, 'priority': letter.priority, 'assigned_department': self.dept.pk,
             'assigned_person': self.user.pk, 'status': letter.status, 'body_html': letter.body_html,
@@ -737,7 +738,7 @@ class LetterheadTest(LetterStorageMixin, TestCase):
         lh = Letterhead.objects.get()
         self.client.login(username='writer', password='pw')
         self.client.post(reverse('letters:letter_write'), {
-            'direction': Letter.OUTGOING, 'letter_language': 'AM', 'letterhead': lh.pk,
+            'direction': Letter.OUTGOING, 'attach_pdf': 'on', 'letter_language': 'AM', 'letterhead': lh.pk,
             'letter_type': Letter.DIGITAL, 'date': self.day.isoformat(), 'recipient': 'R', 'subject': 'S',
             'priority': Letter.NORMAL, 'assigned_department': self.dept.pk, 'assigned_person': self.user.pk,
             'status': Letter.DRAFTED, 'body_html': '<p>x</p>',

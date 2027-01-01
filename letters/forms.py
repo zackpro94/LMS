@@ -368,17 +368,19 @@ class LetterWriteForm(OutgoingLetterForm):
             'direction', 'letter_language', 'letterhead', 'letter_type', 'date', 'recipient',
             'attention_to', 'subject', 'category', 'priority', 'assigned_department',
             'assigned_person', 'status', 'due_date', 'body_html',
-            'signature', 'stamp', 'include_file_copy',
+            'signature', 'stamp', 'include_file_copy', 'attach_pdf',
         ]
         widgets = {
             **OutgoingLetterForm.Meta.widgets,
             'body_html': forms.Textarea(attrs={'id': 'id_body_html', 'class': 'd-none', 'rows': 4}),
             'include_file_copy': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'attach_pdf': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }
         labels = {
             'body_html': 'Letter (ደብዳቤ)', 'letter_language': 'Language (ቋንቋ)',
             'signature': 'Signature (ፊርማ)', 'stamp': 'Stamp (ማኅተም)',
             'include_file_copy': 'Print with file copy (ግልባጭ)',
+            'attach_pdf': 'Save the PDF in attachments',
         }
 
 
