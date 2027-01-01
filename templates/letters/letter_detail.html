@@ -486,7 +486,9 @@
         </div>
       </div>
       <div class="card-body">
-        {% if letter.letter_type == 'DIGITAL' %}
+        {% if letter.letter_type == 'DIGITAL' and not letter.attach_pdf %}
+        <p class="small text-muted mb-3"><i class="bi bi-info-circle me-1"></i>Digital letter saved without the PDF attachment. Use "Attach PDF" if you want one.</p>
+        {% elif letter.letter_type == 'DIGITAL' %}
         <p class="small text-muted mb-3"><i class="bi bi-info-circle me-1"></i>Digital letter: LMS attaches this letter as a PDF{% if letter_pdf_attachment %} ({{ letter_pdf_attachment.filename }}){% endif %} and updates it when the letter is edited.</p>
         {% else %}
         <p class="small text-muted mb-3"><i class="bi bi-info-circle me-1"></i>Hardcopy letter: no PDF is attached automatically. Use "Attach PDF" if you want one.</p>

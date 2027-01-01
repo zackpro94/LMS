@@ -67,6 +67,7 @@ class LetterMarkTestBase(LetterStorageMixin, TestCase):
             'subject': 'Bid document sale', 'priority': Letter.NORMAL,
             'assigned_department': self.dept.pk, 'assigned_person': self.writer.pk,
             'status': Letter.DRAFTED, 'body_html': BODY, 'letter_language': Letter.AMHARIC,
+            'attach_pdf': 'on',
         }
         data.update(overrides)
         return data

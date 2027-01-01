@@ -45,8 +45,10 @@
   .lw-head__meta { text-align: right; font-size: 11pt; line-height: 1.6; white-space: nowrap; }
   .lw-pending { color: #b45309; }
   .lw-rule { border-bottom: 1.5pt solid #0b3b8c; margin: 6pt 0 14pt; }
-  .lw-to { margin: 0 0 2pt; }
-  .lw-to-name { font-weight: 700; margin: 0 0 10pt; white-space: pre-line; }
+  .lw-to-line { margin: 0 0 10pt; }
+  .lw-to-line.lw-tight { margin-bottom: 1pt; }
+  .lw-to-name { font-weight: 700; white-space: pre-line; }
+  .lw-attn { margin: 0 0 10pt; }
   .lw-subject { text-align: center; font-weight: 700; text-decoration: underline; margin: 6pt 0 12pt; }
   .lw-placeholder { color: #94a3b8; font-weight: 400; text-decoration: none; }
   .lw-auto-note { font-size: 0.72rem; color: #64748b; text-align: center; margin: -6pt 0 10pt; font-family: system-ui, sans-serif; }
@@ -168,6 +170,11 @@
             <div class="col-6">{% include 'letters/includes/lw_field.html' with field=form.date icon='bi-calendar3' %}</div>
             <div class="col-6">{% include 'letters/includes/lw_field.html' with field=form.ethiopian_date icon='bi-calendar2-week' %}</div>
           </div>
+          <div class="form-check mb-2" id="lw-attach-pdf-row">
+            {{ form.attach_pdf }}
+            <label class="form-check-label small" for="{{ form.attach_pdf.id_for_label }}">{{ form.attach_pdf.label }}</label>
+            <div class="form-text">Digital letters only. Untick to save the letter without the PDF attachment; you can still open, print or attach it later.</div>
+          </div>
           {% include 'letters/includes/lw_field.html' with field=form.category icon='bi-tag' %}
 
           <div class="lw-group-title">Signature, stamp &amp; copy</div>
@@ -251,9 +258,8 @@
               </div>
               <div class="lw-rule lw-builtin"></div>
               <div class="lw-lh-note" id="lw-lh-note" style="display:none"></div>
-              <p class="lw-to" id="lw-to-prefix">ለ</p>
-              <p class="lw-to-name" id="lw-to"></p>
-              <p class="lw-to" id="lw-attn" style="display:none"></p>
+              <p class="lw-to-line" id="lw-to-line"><span id="lw-to-prefix">ለ</span> <span class="lw-to-name" id="lw-to"></span></p>
+              <p class="lw-attn" id="lw-attn" style="display:none"></p>
               <p class="lw-subject" id="lw-subject"></p>
               <p class="lw-auto-note"><i class="bi bi-magic"></i> The lines above come from "Letter details" and are printed on the PDF. Start writing below.</p>
               <div id="letter-editor"></div>
@@ -650,6 +656,8 @@
     const attn = val('id_attention_to');
     const attnEl = document.getElementById('lw-attn');
     if (attnEl) { attnEl.style.display = attn ? '' : 'none'; attnEl.textContent = L.attn + ' ' + attn; }
+    const toLine = document.getElementById('lw-to-line');
+    if (toLine) toLine.classList.toggle('lw-tight', !!attn);
 
     let subject = val('id_subject');
     if (lang === 'EN') subject = subject.replace(/^(subject|re|subj)\s*[:\-]\s*/i, '');
@@ -700,12 +708,18 @@
       badge.textContent = digital ? 'Digital' : 'Hardcopy';
       badge.className = 'lw-badge ' + (digital ? 'lw-badge--digital' : 'lw-badge--hardcopy');
     }
-    if (hint) hint.textContent = digital
+    const attachBox = document.getElementById('id_attach_pdf');
+    const attachRow = document.getElementById('lw-attach-pdf-row');
+    if (attachRow) attachRow.style.display = digital ? '' : 'none';
+    const attach = digital && (!attachBox || attachBox.checked);
+    if (hint) hint.textContent = attach
       ? 'When you save, LMS gives the reference number and attaches this letter as a PDF.'
-      : 'Hardcopy: no PDF is attached automatically. You can still attach or print it from the letter page.';
+      : (digital
+        ? 'When you save, LMS gives the reference number. No PDF attachment is saved; you can attach or print it from the letter page.'
+        : 'Hardcopy: no PDF is attached automatically. You can still attach or print it from the letter page.');
   }
 
-  ['id_letter_language', 'id_letterhead', 'id_signature', 'id_stamp', 'id_recipient', 'id_attention_to', 'id_subject', 'id_date', 'id_ethiopian_date', 'id_assigned_department', 'id_letter_type']
+  ['id_letter_language', 'id_letterhead', 'id_signature', 'id_stamp', 'id_recipient', 'id_attention_to', 'id_subject', 'id_date', 'id_ethiopian_date', 'id_assigned_department', 'id_letter_type', 'id_attach_pdf']
     .forEach(function (id) {
       const el = document.getElementById(id);
       if (el) { el.addEventListener('input', refresh); el.addEventListener('change', refresh); }

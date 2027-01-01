@@ -616,10 +616,11 @@ def pdf_filename(letter):
 
 
 def letter_wants_pdf(letter):
-    """Digital letters written in the editor, once they have a reference number."""
+    """Digital letters written in the editor that keep their PDF, once they have a reference number."""
     from .models import Letter
     return (
         letter.letter_type == Letter.DIGITAL
+        and getattr(letter, 'attach_pdf', True)
         and letter.status != Letter.CANCELLED
         and bool(letter.reference_no)
         and letter.has_body
@@ -670,5 +671,5 @@ def sync_letter_pdf(letter, user, force=False):
 
 LETTER_PDF_FIELDS = (
     'body_html', 'subject', 'recipient', 'attention_to', 'date', 'reference_no', 'letter_type',
-    'letter_language', 'letterhead_id', 'stamp_id', 'signature_id',
+    'letter_language', 'letterhead_id', 'stamp_id', 'signature_id', 'attach_pdf',
 )
