@@ -9,7 +9,7 @@ from letters.models import UserProfile
 ADMIN_GROUP_TOOLS = ['System Settings', 'Admin Panel']
 SUPERUSER_ONLY_TOOLS = ['Custom SMS', 'Custom Notification', 'API Keys']
 ALL_ADMIN_TOOLS = ADMIN_GROUP_TOOLS + SUPERUSER_ONLY_TOOLS
-EVERYONE_ITEMS = ['Dashboard', 'Incoming', 'Outgoing', 'All Letters', 'Old Archive', 'Overdue', 'Reports']
+EVERYONE_ITEMS = ['Dashboard', 'Incoming', 'Outgoing', 'Write Letter', 'All Letters', 'Old Archive', 'Overdue', 'Reports']
 
 
 class SidebarAdminToolsTests(TestCase):
