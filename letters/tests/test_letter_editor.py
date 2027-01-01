@@ -219,6 +219,14 @@ class LetterEditorViewTest(LetterStorageMixin, TestCase):
         page = self.client.get(reverse('letters:incoming_letter_create'))
         self.assertNotContains(page, 'ckeditor5.umd.js')
 
+    def test_write_page_has_word_like_tools(self):
+        page = self.client.get(reverse('letters:letter_write'))
+        for expected in ('shouldNotGroupWhenFull: true', "'alignment:justify'", 'Autosave', 'ShowBlocks',
+                         'id="lw-focus"', 'id="lw-zoom"', 'id="lw-toggle-details"', 'id="lw-draft-banner"',
+                         "lms-letter-draft:' + ('new')", 'Noto Serif (ሰሪፍ)'):
+            self.assertContains(page, expected)
+        self.assertNotContains(page, 'licenseKey: \'GPL\'x')
+
     def test_register_outgoing_form_has_no_editor(self):
         page = self.client.get(reverse('letters:outgoing_letter_create'))
         self.assertEqual(page.status_code, 200)

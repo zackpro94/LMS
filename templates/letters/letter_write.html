@@ -91,6 +91,35 @@
                    box-shadow: 0 10px 30px -5px rgba(0,0,0,0.1); position: sticky; bottom: 1rem; z-index: 30; }
   .lw-submit-bar__note { margin-right: auto; font-size: .78rem; color: var(--text-secondary, #64748b); }
   .lw-desk { max-height: none; }
+
+  /* Word-style toolbar: every tool visible, wrapped in rows like a ribbon, stays on screen while scrolling */
+  .lw-toolbar { position: sticky; top: 0; z-index: 40; }
+  .lw-toolbar .ck.ck-toolbar { padding: 4px 6px; }
+  .lw-toolbar .ck.ck-toolbar .ck-toolbar__items { flex-wrap: wrap; row-gap: 2px; }
+  .lw-toolbar .ck.ck-button, .lw-toolbar .ck.ck-dropdown__button { min-height: 32px; min-width: 32px; }
+  .lw-toolbar .ck.ck-button .ck-button__icon { width: 18px; height: 18px; }
+  .lw-toolbar .ck.ck-dropdown.ck-heading-dropdown .ck-dropdown__button .ck-button__label { width: 7.5em; }
+  .lw-toolbar .ck.ck-font-family-dropdown .ck-dropdown__button .ck-button__label { width: 9em; }
+  .lw-toolbar .ck.ck-font-size-dropdown .ck-dropdown__button .ck-button__label { width: 2.6em; }
+  .lw-toolbar .ck.ck-toolbar__separator { margin: 4px 4px; }
+  .lw-toolbar .ck.ck-toolbar__line-break { flex-basis: 100%; height: 0; }
+
+  .lw-page { transform-origin: top center; }
+  .lw-desk { background: #e3e7ee; padding: 32px 16px 48px; }
+  .lw-page .ck-content { caret-color: #111; }
+  .lw-page .ck-content .table table { border-collapse: collapse; }
+  .lw-page .ck-content ::selection { background: #bfdbfe; }
+
+  /* Hide details: the page takes the full width */
+  .lw-layout.lw-no-details #lw-details-col { display: none; }
+  .lw-layout.lw-no-details #lw-editor-col { flex: 0 0 100%; max-width: 100%; }
+
+  /* Full screen writing */
+  body.lw-focus-on { overflow: hidden; }
+  #lw-workspace.lw-focus { position: fixed; inset: 0; z-index: 2000; background: var(--bs-body-bg, #fff); padding: 10px 16px;
+                           display: flex; flex-direction: column; }
+  #lw-workspace.lw-focus .lw-desk { flex: 1; overflow: auto; border-radius: 0; }
+  #lw-workspace.lw-focus .lw-foot { padding: 6px 0 0; }
 </style>
 {% endblock %}
 
@@ -108,7 +137,7 @@
 
   <div class="row g-4 lw-layout">
     <!-- Letter details -->
-    <div class="col-12 col-xl-4 col-xxl-3">
+    <div class="col-12 col-xl-4 col-xxl-3" id="lw-details-col">
       <div class="lw-panel" id="lw-panel">
         <div class="lw-panel__head">
           <span class="lf-section__icon lf-section__icon--letter" style="width:34px;height:34px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;"><i class="bi bi-envelope-paper-fill"></i></span>
@@ -151,11 +180,18 @@
     </div>
 
     <!-- The letter -->
-    <div class="col-12 col-xl-8 col-xxl-9">
+    <div class="col-12 col-xl-8 col-xxl-9" id="lw-editor-col">
+          <div id="lw-workspace">
           <div class="lw-bar">
             <span id="lw-type-badge" class="lw-badge lw-badge--digital"></span>
             <span class="lw-bar__hint" id="lw-type-hint"></span>
             <div class="ms-auto d-flex gap-2 flex-wrap">
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="lw-toggle-details" title="Hide or show Letter details to give the page more room">
+                <i class="bi bi-layout-sidebar-inset"></i> <span>Hide details</span>
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="lw-focus" title="Full screen writing (Esc to leave)">
+                <i class="bi bi-arrows-fullscreen"></i> <span>Full screen</span>
+              </button>
               <button type="button" class="btn btn-sm btn-outline-secondary" id="lw-insert-template" title="Start from a standard letter layout">
                 <i class="bi bi-file-earmark-text"></i> Standard letter
               </button>
@@ -167,6 +203,12 @@
             </div>
           </div>
           {% if form.instance.pk %}<input type="hidden" name="letter_pk" value="{{ form.instance.pk }}">{% endif %}
+          <div class="alert alert-warning py-2 px-3 small d-none align-items-center gap-2 flex-wrap" id="lw-draft-banner" role="status">
+            <i class="bi bi-clock-history"></i>
+            <span id="lw-draft-text">An unsaved copy of this letter was found.</span>
+            <button type="button" class="btn btn-sm btn-warning ms-auto" id="lw-draft-restore">Restore it</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="lw-draft-discard">Discard</button>
+          </div>
 
           <div class="lw-toolbar" id="letter-editor-toolbar"></div>
           <div class="lw-desk">
@@ -193,8 +235,17 @@
             </div>
           </div>
           <div class="lw-foot">
-            <span><i class="bi bi-shield-check me-1"></i>Pictures are kept inside the letter. Tables, fonts, colours and page breaks print as you see them.</span>
+            <span class="d-inline-flex align-items-center gap-2">
+              <label for="lw-zoom" class="mb-0"><i class="bi bi-zoom-in"></i> Zoom</label>
+              <select id="lw-zoom" class="form-select form-select-sm" style="width:auto;">
+                <option value="0.75">75%</option><option value="0.9">90%</option><option value="1" selected>100%</option>
+                <option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option>
+              </select>
+              <span id="lw-page-count" class="ms-2"></span>
+            </span>
+            <span id="lw-autosave-state" class="text-muted"></span>
             <span id="lw-word-count"></span>
+          </div>
           </div>
           {{ form.body_html }}
           {% for error in form.body_html.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
@@ -254,8 +305,23 @@
     PageBreak, Table, TableToolbar, TableProperties, TableCellProperties, TableColumnResize,
     TableCaption, Image, ImageToolbar, ImageCaption, ImageStyle, ImageResize, ImageUpload,
     ImageInsert, Base64UploadAdapter, RemoveFormat, FindAndReplace, SpecialCharacters,
-    SpecialCharactersEssentials, PasteFromOffice, Autoformat, SelectAll, Undo, WordCount
+    SpecialCharactersEssentials, PasteFromOffice, Autoformat, SelectAll, Undo, WordCount,
+    Autosave, TextTransformation, ShowBlocks, TableSelection, TableClipboard, AccessibilityHelp
   } = window.CKEDITOR;
+
+  const DRAFT_KEY = 'lms-letter-draft:' + ({% if form.instance.pk %}'{{ form.instance.pk }}'{% else %}'new'{% endif %});
+  const DRAFT_FIELDS = ['id_recipient', 'id_attention_to', 'id_subject'];
+  function saveDraft(data) {
+    try {
+      const fields = {};
+      DRAFT_FIELDS.forEach(function (id) { const el = document.getElementById(id); if (el) fields[id] = el.value; });
+      window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ body: data, fields: fields, at: Date.now() }));
+      const st = document.getElementById('lw-autosave-state');
+      if (st) st.innerHTML = '<i class="bi bi-cloud-check"></i> Unsaved copy kept in this browser ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch (e) { /* storage full or blocked: nothing to do */ }
+    return Promise.resolve();
+  }
+  function clearDraft() { try { window.localStorage.removeItem(DRAFT_KEY); } catch (e) {} }
 
   const sizes = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 36].map(function (pt) {
     return { title: String(pt), model: pt + 'pt', view: { name: 'span', styles: { 'font-size': pt + 'pt' } } };
@@ -277,22 +343,30 @@
       TableToolbar, TableProperties, TableCellProperties, TableColumnResize, TableCaption, Image,
       ImageToolbar, ImageCaption, ImageStyle, ImageResize, ImageUpload, ImageInsert,
       Base64UploadAdapter, RemoveFormat, FindAndReplace, SpecialCharacters,
-      SpecialCharactersEssentials, PasteFromOffice, Autoformat, SelectAll, Undo, WordCount
+      SpecialCharactersEssentials, PasteFromOffice, Autoformat, SelectAll, Undo, WordCount,
+      Autosave, TextTransformation, ShowBlocks, TableSelection, TableClipboard, AccessibilityHelp
     ],
     toolbar: {
       items: [
-        'undo', 'redo', '|', 'heading', '|', 'fontFamily', 'fontSize', 'fontColor', 'fontBackgroundColor', '|',
-        'bold', 'italic', 'underline', 'strikethrough', 'subscript', 'superscript', 'removeFormat', '|',
-        'alignment', '|', 'bulletedList', 'numberedList', 'outdent', 'indent', '|',
+        'undo', 'redo', '|', 'heading', '|', 'fontFamily', 'fontSize', '|',
+        'bold', 'italic', 'underline', 'strikethrough', 'subscript', 'superscript', '|',
+        'fontColor', 'fontBackgroundColor', 'removeFormat',
+        '-',
+        'alignment:left', 'alignment:center', 'alignment:right', 'alignment:justify', '|',
+        'bulletedList', 'numberedList', 'outdent', 'indent', '|',
         'insertTable', 'insertImage', 'link', 'blockQuote', 'horizontalLine', 'pageBreak', 'specialCharacters', '|',
-        'findAndReplace', 'selectAll'
+        'findAndReplace', 'selectAll', 'showBlocks', 'accessibilityHelp'
       ],
-      shouldNotGroupWhenFull: false
+      shouldNotGroupWhenFull: true
     },
     placeholder: (document.getElementById('id_letter_language') || {}).value === 'EN'
       ? 'Write the letter here…' : 'ደብዳቤውን እዚህ ይጻፉ…',
     fontFamily: {
-      options: ['default', 'LMS Letter Sans, sans-serif', 'LMS Letter Serif, serif'],
+      options: [
+        'default',
+        { title: 'Noto Sans (ሳንስ)', model: 'LMS Letter Sans, sans-serif', view: { name: 'span', styles: { 'font-family': "'LMS Letter Sans', sans-serif" } } },
+        { title: 'Noto Serif (ሰሪፍ)', model: 'LMS Letter Serif, serif', view: { name: 'span', styles: { 'font-family': "'LMS Letter Serif', serif" } } }
+      ],
       supportAllValues: false
     },
     fontSize: { options: sizes, supportAllValues: false },
@@ -330,13 +404,43 @@
       onUpdate: function (stats) {
         const el = document.getElementById('lw-word-count');
         if (el) el.textContent = stats.words + ' words · ' + stats.characters + ' characters';
+        updatePageCount();
       }
-    }
+    },
+    autosave: { waitingTime: 1500, save: function (ed) { return saveDraft(ed.getData()); } },
+    typing: { transformations: { remove: ['quotes'] } }
   }).then(function (editor) {
     document.getElementById('letter-editor-toolbar').appendChild(editor.ui.view.toolbar.element);
     editor.setData(source.value || '');
     const sync = function () { source.value = editor.getData(); };
     editor.model.document.on('change:data', sync);
+
+    // Offer to bring back text that was typed but never saved (browser closed, network lost...)
+    try {
+      const raw = window.localStorage.getItem(DRAFT_KEY);
+      const draft = raw ? JSON.parse(raw) : null;
+      const banner = document.getElementById('lw-draft-banner');
+      if (draft && draft.body && draft.body !== editor.getData() && banner) {
+        document.getElementById('lw-draft-text').textContent =
+          'An unsaved copy of this letter from ' + new Date(draft.at).toLocaleString() + ' was found in this browser.';
+        banner.classList.remove('d-none'); banner.classList.add('d-flex');
+        document.getElementById('lw-draft-restore').onclick = function () {
+          editor.setData(draft.body);
+          Object.keys(draft.fields || {}).forEach(function (id) {
+            const el = document.getElementById(id);
+            if (el && draft.fields[id]) { el.value = draft.fields[id]; el.dispatchEvent(new Event('input')); }
+          });
+          banner.classList.add('d-none'); banner.classList.remove('d-flex');
+        };
+        document.getElementById('lw-draft-discard').onclick = function () {
+          clearDraft(); banner.classList.add('d-none'); banner.classList.remove('d-flex');
+        };
+      }
+    } catch (e) { /* a broken stored copy is ignored */ }
+    if (source.form) source.form.addEventListener('submit', function (e) {
+      if (!(e.submitter && e.submitter.dataset && e.submitter.dataset.letterPreview)) clearDraft();
+    });
+    updatePageCount();
     const form = source.form;
     if (form) form.addEventListener('submit', sync, true);
     window.lmsLetterEditor = editor;
@@ -364,6 +468,50 @@
     source.classList.remove('d-none');
     source.rows = 14;
   });
+
+  // ---- Page count, zoom, full screen, hide details ----
+  function updatePageCount() {
+    const page = document.getElementById('lw-page');
+    const el = document.getElementById('lw-page-count');
+    if (!page || !el) return;
+    const mm = page.scrollHeight / (96 / 25.4);
+    const breaks = page.querySelectorAll('.page-break').length;
+    const pages = Math.max(1, Math.ceil(mm / 297), breaks + 1);
+    el.textContent = '≈ ' + pages + (pages === 1 ? ' page' : ' pages');
+  }
+  const zoomSel = document.getElementById('lw-zoom');
+  if (zoomSel) {
+    const savedZoom = window.localStorage ? window.localStorage.getItem('lms-letter-zoom') : null;
+    if (savedZoom) zoomSel.value = savedZoom;
+    const applyZoom = function () {
+      const page = document.getElementById('lw-page');
+      if (page) page.style.zoom = zoomSel.value;
+      try { window.localStorage.setItem('lms-letter-zoom', zoomSel.value); } catch (e) {}
+    };
+    zoomSel.addEventListener('change', applyZoom);
+    applyZoom();
+  }
+  const focusBtn = document.getElementById('lw-focus');
+  const workspace = document.getElementById('lw-workspace');
+  function setFocus(on) {
+    if (!workspace || !focusBtn) return;
+    workspace.classList.toggle('lw-focus', on);
+    document.body.classList.toggle('lw-focus-on', on);
+    focusBtn.querySelector('span').textContent = on ? 'Exit full screen' : 'Full screen';
+    focusBtn.querySelector('i').className = on ? 'bi bi-fullscreen-exit' : 'bi bi-arrows-fullscreen';
+  }
+  if (focusBtn) focusBtn.addEventListener('click', function () { setFocus(!workspace.classList.contains('lw-focus')); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && workspace && workspace.classList.contains('lw-focus')) setFocus(false);
+  });
+  const detailsBtn = document.getElementById('lw-toggle-details');
+  const layout = document.querySelector('.lw-layout');
+  if (detailsBtn && layout) {
+    detailsBtn.addEventListener('click', function () {
+      const hidden = layout.classList.toggle('lw-no-details');
+      detailsBtn.querySelector('span').textContent = hidden ? 'Show details' : 'Hide details';
+    });
+  }
 
   // ---- Live letterhead preview from the form fields ----
   function val(id) { const el = document.getElementById(id); return el ? (el.value || '').trim() : ''; }
