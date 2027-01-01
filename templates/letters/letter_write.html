@@ -208,6 +208,18 @@
               <button type="button" class="btn btn-sm btn-outline-secondary" id="lw-insert-template" title="Start from a standard letter layout">
                 <i class="bi bi-file-earmark-text"></i> Standard letter
               </button>
+              {% if form.instance.pk and form.instance.reference_no %}
+              <button type="button" class="btn btn-sm btn-primary" id="lw-print" data-print-form="letter-write-form"
+                      data-print-action="{% url 'letters:letter_pdf_preview' %}?print=1"
+                      title="Print the letter as it is on this page (letterhead, signature, stamp and file copy as chosen). Nothing is saved.">
+                <i class="bi bi-printer"></i> Print
+              </button>
+              {% else %}
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="lw-print" disabled
+                      title="Save the letter first to get its reference number; then you can print it.">
+                <i class="bi bi-printer"></i> Print
+              </button>
+              {% endif %}
               <button type="submit" class="btn btn-sm btn-outline-primary" id="lw-preview-pdf" data-letter-preview="1"
                       formaction="{% url 'letters:letter_pdf_preview' %}" formtarget="_blank" formnovalidate
                       title="Open the letter as PDF in a new tab. Nothing is saved.">
@@ -288,6 +300,7 @@
 {{ letterheads_data|json_script:"lw-letterheads" }}
 {{ marks_data|json_script:"lw-marks-data" }}
 <script src="{% static 'js/ethiopian_calendar.js' %}"></script>
+<script src="{% static 'js/letter_print.js' %}"></script>
 <script>
 (function () {
   document.querySelectorAll('#lw-panel select').forEach(function (el) { el.classList.add('form-select'); });

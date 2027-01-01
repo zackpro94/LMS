@@ -897,8 +897,10 @@ class LetterDraftPdfPreviewView(LoginRequiredMixin, View):
             except Exception:
                 date_value = None
         letter.date = date_value or timezone.localdate()
+        # Print (from a saved letter) prints the real number; a preview marks it as a draft.
+        draft = not (request.GET.get('print') == '1' and letter.reference_no)
         try:
-            pdf = render_letter_pdf(letter, draft=True, with_copy=with_copy)
+            pdf = render_letter_pdf(letter, draft=draft, with_copy=with_copy)
         except LetterPdfError:
             logger.exception('Draft letter PDF preview failed')
             return HttpResponse('The PDF preview could not be made.', status=500, content_type='text/plain')
