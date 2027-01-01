@@ -205,10 +205,10 @@ class LetterEditorViewTest(LetterStorageMixin, TestCase):
             'body_html': BODY,
         }
         data.update(overrides)
-        return self.client.post(reverse('letters:outgoing_letter_create'), data)
+        return self.client.post(reverse('letters:letter_write'), data)
 
-    def test_form_page_shows_editor(self):
-        page = self.client.get(reverse('letters:outgoing_letter_create'))
+    def test_write_page_shows_editor(self):
+        page = self.client.get(reverse('letters:letter_write'))
         self.assertContains(page, 'vendor/ckeditor5/ckeditor5.umd.js')
         self.assertContains(page, "licenseKey: 'GPL'")
         self.assertContains(page, 'id="letter-editor"')
@@ -217,6 +217,71 @@ class LetterEditorViewTest(LetterStorageMixin, TestCase):
     def test_incoming_form_has_no_editor(self):
         page = self.client.get(reverse('letters:incoming_letter_create'))
         self.assertNotContains(page, 'ckeditor5.umd.js')
+
+    def test_register_outgoing_form_has_no_editor(self):
+        page = self.client.get(reverse('letters:outgoing_letter_create'))
+        self.assertEqual(page.status_code, 200)
+        self.assertNotContains(page, 'ckeditor5.umd.js')
+
+    def test_sidebar_links_to_write_page(self):
+        page = self.client.get(reverse('letters:dashboard'))
+        self.assertContains(page, f'href="{reverse("letters:letter_write")}"')
+        self.assertContains(page, 'Write Letter')
+
+    def test_saving_goes_to_the_letter_page(self):
+        response = self._post()
+        letter = Letter.objects.get()
+        self.assertRedirects(response, letter.get_absolute_url(), fetch_redirect_response=False)
+
+    def test_register_form_ignores_body(self):
+        data = {
+            'direction': Letter.OUTGOING, 'letter_type': Letter.DIGITAL,
+            'date': timezone.localdate().isoformat(), 'recipient': 'R', 'subject': 'S',
+            'priority': Letter.NORMAL, 'assigned_department': self.dept.pk,
+            'assigned_person': self.user.pk, 'status': Letter.DRAFTED, 'body_html': '<p>x</p>',
+        }
+        self.client.post(reverse('letters:outgoing_letter_create'), data)
+        letter = Letter.objects.get()
+        self.assertEqual(letter.body_html, '')
+        self.assertEqual(letter.attachments.count(), 0)
+
+    def test_plain_edit_keeps_text_and_refreshes_pdf(self):
+        self._post()
+        letter = Letter.objects.get()
+        body = letter.body_html
+        self._edit(letter, view='letters:letter_edit', subject='New subject')
+        letter.refresh_from_db()
+        self.assertEqual(letter.body_html, body)
+        generated = letter.attachments.get(is_generated_letter=True)
+        text, _pages = _pdf_text(self._read(generated))
+        self.assertIn('New subject', text)
+
+    def test_write_edit_is_for_outgoing_letters_only(self):
+        incoming = Letter.objects.create(
+            direction=Letter.INCOMING, date=timezone.localdate(), sender='X', subject='In',
+            reference_no='EXT/1', assigned_department=self.dept, created_by=self.user,
+        )
+        response = self.client.get(reverse('letters:letter_write_edit', args=[incoming.pk]))
+        self.assertRedirects(response, incoming.get_absolute_url(), fetch_redirect_response=False)
+
+    def test_write_edit_page_keeps_number_and_text(self):
+        self._post()
+        letter = Letter.objects.get()
+        page = self.client.get(reverse('letters:letter_write_edit', args=[letter.pk]))
+        self.assertContains(page, f'data-existing="{letter.reference_no}"')
+        self.assertContains(page, 'Auction Ethiopia')
+
+    def test_outgoing_letter_without_text_offers_write(self):
+        self.client.post(reverse('letters:outgoing_letter_create'), {
+            'direction': Letter.OUTGOING, 'letter_type': Letter.DIGITAL,
+            'date': timezone.localdate().isoformat(), 'recipient': 'R', 'subject': 'S',
+            'priority': Letter.NORMAL, 'assigned_department': self.dept.pk,
+            'assigned_person': self.user.pk, 'status': Letter.DRAFTED,
+        })
+        letter = Letter.objects.get()
+        page = self.client.get(letter.get_absolute_url())
+        self.assertContains(page, reverse('letters:letter_write_edit', args=[letter.pk]))
+        self.assertContains(page, 'Write the letter')
 
     def test_digital_letter_gets_reference_and_pdf_attachment(self):
         response = self._post()
@@ -259,7 +324,7 @@ class LetterEditorViewTest(LetterStorageMixin, TestCase):
         self.assertTrue(letter.reference_no)
         self.assertEqual(letter.attachments.count(), 0)
 
-    def _edit(self, letter, **overrides):
+    def _edit(self, letter, view='letters:letter_write_edit', **overrides):
         data = {
             'direction': Letter.OUTGOING, 'letter_type': letter.letter_type,
             'date': letter.date.isoformat(), 'recipient': letter.recipient,
@@ -268,7 +333,7 @@ class LetterEditorViewTest(LetterStorageMixin, TestCase):
             'assigned_person': self.user.pk, 'status': letter.status, 'body_html': letter.body_html,
         }
         data.update(overrides)
-        return self.client.post(reverse('letters:letter_edit', args=[letter.pk]), data)
+        return self.client.post(reverse(view, args=[letter.pk]), data)
 
     def test_edit_replaces_pdf_and_keeps_other_attachments(self):
         self._post()
@@ -312,6 +377,7 @@ class LetterEditorViewTest(LetterStorageMixin, TestCase):
         self.assertContains(page, '<strong>Auction Ethiopia</strong>')
         self.assertContains(page, reverse('letters:letter_pdf', args=[letter.pk]))
         self.assertContains(page, 'Update PDF attachment')
+        self.assertContains(page, reverse('letters:letter_write_edit', args=[letter.pk]))
         self.assertContains(page, 'Letter PDF')
 
     def test_open_pdf_view(self):

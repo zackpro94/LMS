@@ -48,6 +48,11 @@
         </a>
       </li>
       <li class="sidebar-nav-item">
+        <a href="{% url 'letters:letter_write' %}" class="sidebar-nav-link {% if request.resolver_match.url_name == 'letter_write' or request.resolver_match.url_name == 'letter_write_edit' %}active{% endif %}" data-tooltip="Write Letter">
+          <i class="bi bi-pencil-square"></i> <span>Write Letter</span>
+        </a>
+      </li>
+      <li class="sidebar-nav-item">
         <a href="{% url 'letters:letter_list' %}" class="sidebar-nav-link {% if request.resolver_match.url_name == 'letter_list' %}active{% endif %}" data-tooltip="All Letters">
           <i class="bi bi-envelope-open"></i> <span>All Letters</span>
         </a>
