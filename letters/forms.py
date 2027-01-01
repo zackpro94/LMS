@@ -6,7 +6,7 @@ from django.contrib.auth.forms import PasswordChangeForm as DjangoPasswordChange
 from crispy_forms.helper import FormHelper
 from crispy_forms.layout import Layout, Row, Column, Field, Submit, Div, HTML
 from .models import (
-    Letter, ActionLog, Attachment, Department, Category, UserProfile, SystemSetting,
+    Letter, ActionLog, Attachment, Department, Category, UserProfile, SystemSetting, Letterhead,
 )
 
 
@@ -364,19 +364,28 @@ class LetterWriteForm(OutgoingLetterForm):
 
     class Meta(OutgoingLetterForm.Meta):
         fields = [
-            'direction', 'letter_type', 'date', 'recipient', 'attention_to', 'subject',
-            'category', 'priority', 'assigned_department', 'assigned_person',
-            'status', 'due_date', 'body_html',
+            'direction', 'letter_language', 'letterhead', 'letter_type', 'date', 'recipient',
+            'attention_to', 'subject', 'category', 'priority', 'assigned_department',
+            'assigned_person', 'status', 'due_date', 'body_html',
         ]
         widgets = {
             **OutgoingLetterForm.Meta.widgets,
             'body_html': forms.Textarea(attrs={'id': 'id_body_html', 'class': 'd-none', 'rows': 4}),
         }
-        labels = {'body_html': 'Letter (ደብዳቤ)'}
+        labels = {'body_html': 'Letter (ደብዳቤ)', 'letter_language': 'Language (ቋንቋ)'}
+
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, user=user, **kwargs)
         self.fields['body_html'].required = False
+        field = self.fields['letterhead']
+        field.required = False
+        qs = Letterhead.objects.filter(is_active=True)
+        if self.instance and self.instance.letterhead_id:
+            qs = Letterhead.objects.filter(models.Q(is_active=True) | models.Q(pk=self.instance.letterhead_id))
+        field.queryset = qs
+        field.empty_label = 'Default for the language'
+        field.label = 'Letterhead'
 
     def clean_body_html(self):
         from .letter_body import MAX_BODY_BYTES, sanitize_letter_html
@@ -387,6 +396,60 @@ class LetterWriteForm(OutgoingLetterForm):
                 f'Keep it under {MAX_BODY_BYTES // (1024 * 1024)} MB by using fewer or smaller pictures.'
             )
         return sanitize_letter_html(raw)
+
+
+class LetterheadForm(forms.ModelForm):
+    """Upload or change a company letterhead (admin dashboard)."""
+    MAX_BYTES = 10 * 1024 * 1024
+
+    class Meta:
+        model = Letterhead
+        fields = [
+            'name', 'language', 'file', 'margin_top_mm', 'margin_bottom_mm',
+            'margin_left_mm', 'margin_right_mm', 'show_page_numbers', 'is_default', 'is_active',
+        ]
+        widgets = {'file': forms.ClearableFileInput(attrs={'accept': '.pdf,.png,.jpg,.jpeg'})}
+
+    def clean_file(self):
+        f = self.cleaned_data.get('file')
+        if not f or not hasattr(f, 'read') or getattr(f, '_committed', False):
+            return f
+        name = (f.name or '').lower()
+        if f.size > self.MAX_BYTES:
+            raise forms.ValidationError('The letterhead must be at most 10 MB.')
+        head = f.read(8)
+        f.seek(0)
+        if name.endswith('.pdf'):
+            if not head.startswith(b'%PDF-'):
+                raise forms.ValidationError('This file is not a PDF.')
+            try:
+                from pypdf import PdfReader
+                if len(PdfReader(f).pages) < 1:
+                    raise ValueError('no pages')
+            except Exception:
+                raise forms.ValidationError('This PDF could not be read.')
+            finally:
+                f.seek(0)
+        elif name.endswith(('.png', '.jpg', '.jpeg')):
+            try:
+                from PIL import Image
+                with Image.open(f) as im:
+                    im.verify()
+            except Exception:
+                raise forms.ValidationError('This picture could not be read.')
+            finally:
+                f.seek(0)
+        else:
+            raise forms.ValidationError('Upload a PDF, PNG or JPG file.')
+        return f
+
+    def clean(self):
+        cleaned = super().clean()
+        for name in ('margin_top_mm', 'margin_bottom_mm', 'margin_left_mm', 'margin_right_mm'):
+            value = cleaned.get(name)
+            if value is not None and value > 120:
+                self.add_error(name, 'Keep each margin at 120 mm or less.')
+        return cleaned
 
 
 class ActionLogForm(forms.ModelForm):

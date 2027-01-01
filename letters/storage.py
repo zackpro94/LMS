@@ -78,6 +78,10 @@ class R2Storage:
     def url(self, name):
         return self._storage.url(name)
     
+    def open(self, name, mode='rb'):
+        """Read a stored file (FieldFile.open() needs this)."""
+        return self._storage.open(name, mode)
+
     def exists(self, name):
         return self._storage.exists(name)
     

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="am">
+<html lang="{% if lang == 'EN' %}en{% else %}am{% endif %}">
 <head>
 <meta charset="utf-8">
 <title>{{ reference_no|default:"Draft letter" }}</title>
@@ -13,6 +13,22 @@
   }
   {% endfor %}
 
+  {% if letterhead %}
+  @page {
+    size: a4 portrait;
+    margin: {{ letterhead.margin_top_mm }}mm {{ letterhead.margin_right_mm }}mm {{ letterhead.margin_bottom_mm }}mm {{ letterhead.margin_left_mm }}mm;
+    background-image: url("{{ letterhead_path }}");
+    {% if letterhead.show_page_numbers %}
+    @frame footer {
+      -pdf-frame-content: page-footer;
+      bottom: 0.6cm;
+      margin-left: {{ letterhead.margin_left_mm }}mm;
+      margin-right: {{ letterhead.margin_right_mm }}mm;
+      height: 0.7cm;
+    }
+    {% endif %}
+  }
+  {% else %}
   @page {
     size: a4 portrait;
     margin: 1.6cm 2cm 2.2cm 2cm;
@@ -24,6 +40,7 @@
       height: 0.8cm;
     }
   }
+  {% endif %}
 
   body { font-family: lmssans; font-size: 12pt; line-height: 1.45; color: #111111; }
   p { margin: 0 0 6pt 0; }
@@ -54,6 +71,12 @@
 </style>
 </head>
 <body>
+  {% if letterhead %}
+  <div class="lh-meta" style="margin-bottom: 14pt;">
+    {{ labels.ref }} {% if draft %}<span class="draft">{% if reference_no %}{{ reference_no }}{% else %}{{ labels.pending }}{% endif %}</span>{% else %}<b>{{ reference_no }}</b>{% endif %}<br>
+    {{ labels.date }} {{ date_text|default:"—" }}
+  </div>
+  {% else %}
   <table class="lh">
     <tr>
       <td style="width: 62pt; vertical-align: middle;">
@@ -64,24 +87,27 @@
         <div class="lh-name-en">{{ company_en|upper }}</div>
       </td>
       <td class="lh-meta" style="width: 190pt; vertical-align: middle;">
-        ቁጥር፦ {% if draft %}<span class="draft">{% if reference_no %}{{ reference_no }}{% else %}ሲቀመጥ ይሰጣል{% endif %}</span>{% else %}<b>{{ reference_no }}</b>{% endif %}<br>
-        ቀን፦ {{ date_et|default:"—" }}
+        {{ labels.ref }} {% if draft %}<span class="draft">{% if reference_no %}{{ reference_no }}{% else %}{{ labels.pending }}{% endif %}</span>{% else %}<b>{{ reference_no }}</b>{% endif %}<br>
+        {{ labels.date }} {{ date_text|default:"—" }}
       </td>
     </tr>
   </table>
   <div class="lh-rule"></div>
+  {% endif %}
 
   {% if recipient %}
     {% if recipient_prefix %}<p class="to">{{ recipient_prefix }}</p>{% endif %}
     <p class="to-name">{{ recipient|linebreaksbr }}</p>
   {% endif %}
-  {% if attention_to %}<p class="to">ትኩረት፦ {{ attention_to }}</p>{% endif %}
-  {% if subject %}<p class="subject">ጉዳዩ፦ {{ subject }}</p>{% endif %}
+  {% if attention_to %}<p class="to">{{ labels.attention }} {{ attention_to }}</p>{% endif %}
+  {% if subject %}<p class="subject">{{ labels.subject }} {{ subject }}</p>{% endif %}
 
   <div class="letter-body">{{ body|safe }}</div>
 
+  {% if not letterhead or letterhead.show_page_numbers %}
   <div id="page-footer" class="footer">
-    {% if reference_no %}{{ reference_no }} · {% endif %}{{ company_en }} · <pdf:pagenumber> / <pdf:pagecount>
+    {% if reference_no %}{{ reference_no }} · {% endif %}{{ company_en }} · {{ labels.page }} <pdf:pagenumber> / <pdf:pagecount>
   </div>
+  {% endif %}
 </body>
 </html>

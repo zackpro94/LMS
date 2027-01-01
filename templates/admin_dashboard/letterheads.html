@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+
+{% block title %}Letterheads{% endblock %}
+{% block page_title %}Letterheads{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb mb-0">
+      <li class="breadcrumb-item"><a href="{% url 'letters:admin_dashboard' %}" class="text-decoration-none">Admin</a></li>
+      <li class="breadcrumb-item active" aria-current="page">Letterheads</li>
+    </ol>
+  </nav>
+  <a href="{% url 'letters:letter_write' %}" class="btn btn-outline-primary btn-sm"><i class="bi bi-pencil-square me-1"></i>Write Letter</a>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card card-glass shadow-sm">
+      <div class="card-header">
+        <h6 class="mb-0"><i class="bi bi-file-earmark-richtext me-2"></i>Company letterheads</h6>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table mb-0 align-middle" style="font-size: 0.9rem;">
+            <thead>
+              <tr><th>Name</th><th>For</th><th>File</th><th>Text area (mm)</th><th class="text-end">Actions</th></tr>
+            </thead>
+            <tbody>
+              {% for lh in letterheads %}
+              <tr>
+                <td>
+                  <strong>{{ lh.name }}</strong>
+                  {% if lh.is_default %}<span class="badge bg-primary-subtle text-primary border border-primary-subtle ms-1">Default</span>{% endif %}
+                  {% if not lh.is_active %}<span class="badge bg-secondary-subtle text-secondary ms-1">Off</span>{% endif %}
+                </td>
+                <td>{{ lh.get_language_display }}</td>
+                <td>{% if lh.is_pdf %}<i class="bi bi-filetype-pdf text-danger"></i> PDF{% else %}<i class="bi bi-image text-success"></i> Picture{% endif %}</td>
+                <td class="small text-muted">top {{ lh.margin_top_mm }} · bottom {{ lh.margin_bottom_mm }} · left {{ lh.margin_left_mm }} · right {{ lh.margin_right_mm }}</td>
+                <td class="text-end text-nowrap">
+                  <a href="{% url 'letters:admin_letterhead_sample' lh.pk %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary" title="Sample letter on this letterhead"><i class="bi bi-file-earmark-pdf"></i> Sample PDF</a>
+                  <a href="{% url 'letters:admin_letterhead_edit' lh.pk %}" class="btn btn-sm btn-outline-secondary" title="Edit"><i class="bi bi-pencil"></i></a>
+                  <form method="post" action="{% url 'letters:admin_letterhead_delete' lh.pk %}" class="d-inline" onsubmit="return confirm('Remove this letterhead? Letters already made keep their PDFs.');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Remove"><i class="bi bi-trash"></i></button>
+                  </form>
+                </td>
+              </tr>
+              {% empty %}
+              <tr><td colspan="5" class="text-center text-muted py-4">No letterhead yet. Letters use the built-in LMS header until you add one.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <p class="small text-muted mt-2 mb-0"><i class="bi bi-info-circle me-1"></i>The letterhead is drawn behind every page of the letter PDF. The text area is the part of the page left free for the letter; the reference number and date are printed at its top right. Writers can pick a letterhead on the Write Letter page; otherwise the default for the letter's language is used.</p>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card card-glass shadow-sm" id="upload">
+      <div class="card-header"><h6 class="mb-0"><i class="bi bi-cloud-upload me-2"></i>Add a letterhead</h6></div>
+      <div class="card-body">
+        {% include 'admin_dashboard/includes/letterhead_fields.html' with submit_label='Add letterhead' %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -51,6 +51,12 @@
   .lw-placeholder { color: #94a3b8; font-weight: 400; text-decoration: none; }
   .lw-auto-note { font-size: 0.72rem; color: #64748b; text-align: center; margin: -6pt 0 10pt; font-family: system-ui, sans-serif; }
 
+  .lw-page { position: relative; background-repeat: no-repeat; background-size: 100% 100%; }
+  .lw-page.lw-has-lh .lw-builtin { display: none !important; }
+  .lw-page.lw-has-lh .lw-head { justify-content: flex-end; }
+  .lw-lh-note { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; justify-content: center;
+                border-bottom: 1px dashed #94a3b8; background: repeating-linear-gradient(45deg, #f8fafc, #f8fafc 8px, #eef2f7 8px, #eef2f7 16px);
+                color: #475569; font: 600 0.78rem system-ui, sans-serif; text-align: center; padding: 0 1rem; }
   .lw-page .ck.ck-editor__editable_inline { min-height: 150mm; padding: 0; border: 1px dashed transparent; overflow: visible; }
   .lw-page .ck.ck-editor__editable_inline.ck-focused { border-color: transparent; box-shadow: none; }
   .lw-page .ck-content { font-family: 'LMS Letter Sans', sans-serif; font-size: 12pt; line-height: 1.45; color: #111; }
@@ -112,9 +118,13 @@
           </div>
         </div>
         <div class="lw-panel__body">
+          <div class="lw-group-title">Language</div>
+          {% include 'letters/includes/lw_field.html' with field=form.letter_language icon='bi-translate' help='Amharic: ቁጥር፦, ቀን፦ (Ethiopian date), ለ, ጉዳዩ፦. English: Ref. No., Date (Gregorian), To, Subject.' %}
+          {% include 'letters/includes/lw_field.html' with field=form.letterhead icon='bi-file-earmark-richtext' help='Admins add company letterheads under Admin › Letterheads.' %}
+
           <div class="lw-group-title">To / Subject</div>
-          {% include 'letters/includes/lw_field.html' with field=form.recipient icon='bi-person-check' label='Recipient (ለ)' %}
-          {% include 'letters/includes/lw_field.html' with field=form.attention_to icon='bi-at' label='Attention (ትኩረት)' %}
+          {% include 'letters/includes/lw_field.html' with field=form.recipient icon='bi-person-check' label='Recipient (ለ / To)' %}
+          {% include 'letters/includes/lw_field.html' with field=form.attention_to icon='bi-at' label='Attention (ትኩረት / Attn)' %}
           {% include 'letters/includes/lw_field.html' with field=form.subject icon='bi-chat-left-text' label='Subject (ጉዳዩ)' %}
 
           <div class="lw-group-title">Letter</div>
@@ -162,17 +172,18 @@
           <div class="lw-desk">
             <div class="lw-page" id="lw-page">
               <div class="lw-head">
-                <img src="{% static 'img/letterhead-logo.png' %}" alt="">
-                <div class="lw-head__names">
+                <img src="{% static 'img/letterhead-logo.png' %}" alt="" class="lw-builtin">
+                <div class="lw-head__names lw-builtin">
                   <div class="lw-head__am">ኦክሽን ኢትዮጵያ</div>
                   <div class="lw-head__en">AUCTION ETHIOPIA</div>
                 </div>
                 <div class="lw-head__meta">
-                  ቁጥር፦ <span id="lw-ref" data-existing="{{ form.instance.reference_no|default:'' }}"></span><br>
-                  ቀን፦ <span id="lw-date"></span>
+                  <span id="lw-ref-label">ቁጥር፦</span> <span id="lw-ref" data-existing="{{ form.instance.reference_no|default:'' }}"></span><br>
+                  <span id="lw-date-label">ቀን፦</span> <span id="lw-date"></span>
                 </div>
               </div>
-              <div class="lw-rule"></div>
+              <div class="lw-rule lw-builtin"></div>
+              <div class="lw-lh-note" id="lw-lh-note" style="display:none"></div>
               <p class="lw-to" id="lw-to-prefix">ለ</p>
               <p class="lw-to-name" id="lw-to"></p>
               <p class="lw-to" id="lw-attn" style="display:none"></p>
@@ -204,6 +215,7 @@
 {% endblock %}
 
 {% block extra_js %}
+{{ letterheads_data|json_script:"lw-letterheads" }}
 <script src="{% static 'js/ethiopian_calendar.js' %}"></script>
 <script>
 (function () {
@@ -277,7 +289,8 @@
       ],
       shouldNotGroupWhenFull: false
     },
-    placeholder: 'ደብዳቤውን እዚህ ይጻፉ… (Write the letter here)',
+    placeholder: (document.getElementById('id_letter_language') || {}).value === 'EN'
+      ? 'Write the letter here…' : 'ደብዳቤውን እዚህ ይጻፉ…',
     fontFamily: {
       options: ['default', 'LMS Letter Sans, sans-serif', 'LMS Letter Serif, serif'],
       supportAllValues: false
@@ -330,12 +343,18 @@
 
     const tpl = document.getElementById('lw-insert-template');
     if (tpl) tpl.addEventListener('click', function () {
-      const standard =
-        '<p>[ሰላምታ ወይም መግቢያ]</p>' +
-        '<p style="text-align:justify;">[የደብዳቤው ዋና መልእክት እዚህ ይጻፉ።]</p>' +
-        '<p style="text-align:justify;">[ተጨማሪ ዝርዝር ወይም የሚጠየቀው ጉዳይ።]</p>' +
-        '<p>&nbsp;</p><p>ከሰላምታ ጋር</p><p>&nbsp;</p>' +
-        '<p><strong>[ስም]</strong></p><p>[የሥራ ኃላፊነት]</p>';
+      const english = (document.getElementById('id_letter_language') || {}).value === 'EN';
+      const standard = english
+        ? '<p>Dear Sir/Madam,</p>' +
+          '<p style="text-align:justify;">[Write the main message of the letter here.]</p>' +
+          '<p style="text-align:justify;">[Further details or what is requested.]</p>' +
+          '<p>&nbsp;</p><p>Yours sincerely,</p><p>&nbsp;</p>' +
+          '<p><strong>[Name]</strong></p><p>[Position]</p>'
+        : '<p>[ሰላምታ ወይም መግቢያ]</p>' +
+          '<p style="text-align:justify;">[የደብዳቤው ዋና መልእክት እዚህ ይጻፉ።]</p>' +
+          '<p style="text-align:justify;">[ተጨማሪ ዝርዝር ወይም የሚጠየቀው ጉዳይ።]</p>' +
+          '<p>&nbsp;</p><p>ከሰላምታ ጋር</p><p>&nbsp;</p>' +
+          '<p><strong>[ስም]</strong></p><p>[የሥራ ኃላፊነት]</p>';
       if (editor.getData().trim() && !window.confirm('Replace what you have written with the standard letter layout?')) return;
       editor.setData(standard);
       editor.editing.view.focus();
@@ -356,27 +375,84 @@
   }
   function pad(n) { return String(n).padStart(2, '0'); }
 
+  const LABELS = {
+    AM: { ref: 'ቁጥር፦', date: 'ቀን፦', to: 'ለ', attn: 'ትኩረት፦', subject: 'ጉዳዩ፦', pending: 'ሲቀመጥ ይሰጣል',
+          recipient: '[ተቀባይ]', subjectPh: '[ጉዳይ]' },
+    EN: { ref: 'Ref. No.:', date: 'Date:', to: 'To:', attn: 'Attn:', subject: 'Subject:', pending: 'given on saving',
+          recipient: '[Recipient]', subjectPh: '[Subject]' }
+  };
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+  let LETTERHEADS = [];
+  try { LETTERHEADS = JSON.parse(document.getElementById('lw-letterheads').textContent) || []; } catch (e) { LETTERHEADS = []; }
+
+  function currentLetterhead(lang) {
+    const sel = document.getElementById('id_letterhead');
+    const chosen = sel && sel.value ? LETTERHEADS.find(function (l) { return String(l.id) === sel.value; }) : null;
+    if (chosen) return chosen;
+    return LETTERHEADS.find(function (l) { return l.is_default && l.language === lang; })
+        || LETTERHEADS.find(function (l) { return l.is_default && l.language === 'ANY'; }) || null;
+  }
+
+  function applyLetterhead(page, lang) {
+    if (!page) return;
+    const lh = currentLetterhead(lang);
+    const note = document.getElementById('lw-lh-note');
+    page.classList.toggle('lw-has-lh', !!lh);
+    if (!lh) {
+      page.style.backgroundImage = ''; page.style.padding = '';
+      if (note) note.style.display = 'none';
+      return;
+    }
+    page.style.padding = lh.top + 'mm ' + lh.right + 'mm ' + lh.bottom + 'mm ' + lh.left + 'mm';
+    if (lh.image_url) {
+      page.style.backgroundImage = 'url("' + lh.image_url.replace(/"/g, '%22') + '")';
+      if (note) note.style.display = 'none';
+    } else {
+      page.style.backgroundImage = '';
+      if (note) {
+        note.style.display = 'flex';
+        note.style.height = lh.top + 'mm';
+        note.textContent = 'Letterhead: ' + lh.name + ' (PDF). Use "Preview PDF" to see it exactly.';
+      }
+    }
+  }
+
   function refresh() {
+    const langEl = document.getElementById('id_letter_language');
+    const lang = langEl && langEl.value === 'EN' ? 'EN' : 'AM';
+    const L = LABELS[lang];
+    setText('lw-ref-label', L.ref); setText('lw-date-label', L.date);
+    const page = document.getElementById('lw-page');
+    if (page) page.setAttribute('lang', lang === 'EN' ? 'en' : 'am');
+    applyLetterhead(page, lang);
+
     let recipient = val('id_recipient');
-    let prefix = 'ለ';
-    const m = recipient.match(/^ለ\s*[:፦፡]?\s+|^ለ\s*[:፦፡]\s*/);
-    if (m) { recipient = recipient.slice(m[0].length); }
-    else if (recipient.startsWith('ለ')) { prefix = ''; }
+    let prefix = L.to;
+    if (lang === 'EN') {
+      recipient = recipient.replace(/^to\s*[:\-]\s*/i, '').replace(/^ለ\s*[:፦፡]?\s+|^ለ\s*[:፦፡]\s*/, '');
+    } else {
+      const m = recipient.match(/^ለ\s*[:፦፡]?\s+|^ለ\s*[:፦፡]\s*/);
+      if (m) { recipient = recipient.slice(m[0].length); }
+      else if (recipient.startsWith('ለ')) { prefix = ''; }
+    }
     const prefixEl = document.getElementById('lw-to-prefix');
-    if (prefixEl) prefixEl.style.display = prefix ? '' : 'none';
-    setText('lw-to', recipient, '[Recipient / ተቀባይ]');
+    if (prefixEl) { prefixEl.style.display = prefix ? '' : 'none'; prefixEl.textContent = prefix; }
+    setText('lw-to', recipient, L.recipient);
 
     const attn = val('id_attention_to');
     const attnEl = document.getElementById('lw-attn');
-    if (attnEl) { attnEl.style.display = attn ? '' : 'none'; attnEl.textContent = 'ትኩረት፦ ' + attn; }
+    if (attnEl) { attnEl.style.display = attn ? '' : 'none'; attnEl.textContent = L.attn + ' ' + attn; }
 
-    const subject = val('id_subject').replace(/^ጉዳዩ\s*[:፦፡\-–]*\s*/, '');
+    let subject = val('id_subject');
+    if (lang === 'EN') subject = subject.replace(/^(subject|re|subj)\s*[:\-]\s*/i, '');
+    subject = subject.replace(/^ጉዳዩ\s*[:፦፡\-–]*\s*/, '');
     const subjEl = document.getElementById('lw-subject');
     if (subjEl) {
       subjEl.innerHTML = '';
-      subjEl.appendChild(document.createTextNode('ጉዳዩ፦ '));
+      subjEl.appendChild(document.createTextNode(L.subject + ' '));
       const span = document.createElement('span');
-      span.textContent = subject || '[Subject / ጉዳይ]';
+      span.textContent = subject || L.subjectPh;
       if (!subject) span.className = 'lw-placeholder';
       subjEl.appendChild(span);
     }
@@ -390,7 +466,7 @@
         const opt = dept && dept.selectedIndex > 0 ? dept.options[dept.selectedIndex].text : '';
         const code = (opt.match(/\(([^()]+)\)\s*$/) || [])[1];
         const yy = pad(new Date().getFullYear() % 100);
-        refEl.textContent = code ? 'AE/' + code + '/····/' + yy + ' (ሲቀመጥ ይሰጣል)' : 'ሲቀመጥ ይሰጣል';
+        refEl.textContent = code ? 'AE/' + code + '/····/' + yy + ' (' + L.pending + ')' : L.pending;
         refEl.className = 'lw-pending';
       }
     }
@@ -400,8 +476,12 @@
       let text = '';
       const cal = window.EthiopianCalendar;
       const greg = cal ? cal.parseGregorianInput(val('id_date')) : null;
-      const eth = greg ? cal.gregorianToEthiopian(greg.year, greg.month, greg.day) : null;
-      if (eth) text = pad(eth.day) + '/' + pad(eth.month) + '/' + eth.year + ' ዓ.ም';
+      if (greg && lang === 'EN') {
+        text = greg.day + ' ' + MONTHS[greg.month - 1] + ' ' + greg.year;
+      } else if (greg) {
+        const eth = cal.gregorianToEthiopian(greg.year, greg.month, greg.day);
+        if (eth) text = pad(eth.day) + '/' + pad(eth.month) + '/' + eth.year + ' ዓ.ም';
+      }
       setText('lw-date', text, '—');
     }
 
@@ -418,7 +498,7 @@
       : 'Hardcopy: no PDF is attached automatically. You can still attach or print it from the letter page.';
   }
 
-  ['id_recipient', 'id_attention_to', 'id_subject', 'id_date', 'id_ethiopian_date', 'id_assigned_department', 'id_letter_type']
+  ['id_letter_language', 'id_letterhead', 'id_recipient', 'id_attention_to', 'id_subject', 'id_date', 'id_ethiopian_date', 'id_assigned_department', 'id_letter_type']
     .forEach(function (id) {
       const el = document.getElementById(id);
       if (el) { el.addEventListener('input', refresh); el.addEventListener('change', refresh); }

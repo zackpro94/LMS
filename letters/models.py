@@ -68,6 +68,66 @@ class ReferenceCounter(models.Model):
         return f'{self.department.code}/{self.year}: {self.last_number:04d}'
 
 
+class Letterhead(models.Model):
+    """
+    A company letterhead that letters written in the letter editor are printed on.
+    The file (PDF or image, A4) is drawn behind every page; the margins say where
+    the letter text may go so it stays clear of the printed header and footer.
+    """
+    AMHARIC = 'AM'
+    ENGLISH = 'EN'
+    ANY = 'ANY'
+    LANGUAGE_CHOICES = [
+        (ANY, 'Amharic and English'),
+        (AMHARIC, 'Amharic letters'),
+        (ENGLISH, 'English letters'),
+    ]
+
+    name = models.CharField(max_length=100)
+    language = models.CharField(max_length=3, choices=LANGUAGE_CHOICES, default=ANY)
+    file = models.FileField(
+        upload_to='letterheads/%Y/',
+        storage=R2Storage(),
+        help_text='A4 PDF or image (PNG/JPG) of the letterhead. For a PDF, the first page is used on every page.',
+    )
+    margin_top_mm = models.PositiveSmallIntegerField(default=45, help_text='Space kept free at the top (header), in mm.')
+    margin_bottom_mm = models.PositiveSmallIntegerField(default=30, help_text='Space kept free at the bottom (footer), in mm.')
+    margin_left_mm = models.PositiveSmallIntegerField(default=20)
+    margin_right_mm = models.PositiveSmallIntegerField(default=20)
+    show_page_numbers = models.BooleanField(
+        default=False, help_text='Print the reference number and page number at the bottom of each page.',
+    )
+    is_default = models.BooleanField(
+        default=False, help_text='Used for letters of its language unless the writer picks another.',
+    )
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-is_default', 'name']
+
+    def __str__(self):
+        return f'{self.name} ({self.get_language_display()})'
+
+    @property
+    def is_pdf(self):
+        return (self.file.name or '').lower().endswith('.pdf')
+
+    def fits(self, language):
+        return self.language in (self.ANY, language)
+
+    @classmethod
+    def default_for(cls, language):
+        """The active default letterhead for a language (a language-specific one wins)."""
+        qs = cls.objects.filter(is_active=True, is_default=True)
+        return (qs.filter(language=language).first()
+                or qs.filter(language=cls.ANY).first())
+
+
 class Letter(models.Model):
     """Core model representing an incoming or outgoing letter."""
 
@@ -212,6 +272,23 @@ class Letter(models.Model):
     status_before_cancel = models.CharField(
         max_length=20, blank=True,
         help_text='The status the letter had when it was cancelled, used if it is restored.',
+    )
+    AMHARIC = 'AM'
+    ENGLISH = 'EN'
+    LETTER_LANGUAGE_CHOICES = [
+        (AMHARIC, 'Amharic (አማርኛ)'),
+        (ENGLISH, 'English'),
+    ]
+    letter_language = models.CharField(
+        max_length=2, choices=LETTER_LANGUAGE_CHOICES, default=AMHARIC,
+        help_text='Language of a letter written in the letter editor. Amharic letters print '
+                  'Amharic labels and the Ethiopian date; English letters print English labels '
+                  'and the Gregorian date.',
+    )
+    letterhead = models.ForeignKey(
+        'Letterhead', on_delete=models.SET_NULL, null=True, blank=True, related_name='letters',
+        help_text='Letterhead for the PDF. Empty: the default letterhead for the letter\'s language, '
+                  'or the built-in LMS header if there is none.',
     )
     body_html = models.TextField(
         blank=True,
