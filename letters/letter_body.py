@@ -188,6 +188,44 @@ def subject_text(subject):
     return _SUBJECT_PREFIX_RE.sub('', (subject or '').strip(), count=1).strip()
 
 
+_EN_RECIPIENT_PREFIX_RE = re.compile(r'^to\s*[:\-]\s*', re.I)
+_EN_SUBJECT_PREFIX_RE = re.compile(r'^(subject|re|subj)\s*[:\-]\s*', re.I)
+
+LABELS = {
+    'AM': {
+        'ref': 'ቁጥር፦', 'date': 'ቀን፦', 'to': 'ለ', 'attention': 'ትኩረት፦', 'subject': 'ጉዳዩ፦',
+        'pending': 'ሲቀመጥ ይሰጣል', 'page': 'ገጽ',
+    },
+    'EN': {
+        'ref': 'Ref. No.:', 'date': 'Date:', 'to': 'To:', 'attention': 'Attn:', 'subject': 'Subject:',
+        'pending': 'Given on saving', 'page': 'Page',
+    },
+}
+
+
+def letter_language(letter):
+    return 'EN' if getattr(letter, 'letter_language', 'AM') == 'EN' else 'AM'
+
+
+def english_recipient(recipient):
+    """Recipient without a To: or ለ the user may have typed; the PDF prints "To:"."""
+    text = (recipient or '').strip()
+    text = _EN_RECIPIENT_PREFIX_RE.sub('', text, count=1)
+    return _RECIPIENT_PREFIX_RE.sub('', text, count=1).strip()
+
+
+def english_subject(subject):
+    text = _EN_SUBJECT_PREFIX_RE.sub('', (subject or '').strip(), count=1)
+    return _SUBJECT_PREFIX_RE.sub('', text, count=1).strip()
+
+
+def gregorian_letter_date(value):
+    """Date as English letters write it: 1 January 2027"""
+    if not value:
+        return ''
+    return f'{value.day} {value.strftime("%B %Y")}'
+
+
 def ethiopian_letter_date(value):
     """Date as Ethiopian letters write it: 23/04/2019 ዓ.ም"""
     if not value:
@@ -360,19 +398,78 @@ def prepare_body_for_pdf(body_html):
     return str(soup)
 
 
-def _link_callback(uri, rel):
-    """Only our own font and image files, or inline images; nothing from the network."""
-    if uri.startswith('data:'):
-        return uri
+def _make_link_callback(extra=()):
+    """Only our own font and image files, the letterhead file, or inline images; never the network."""
     allowed = {static_path(path) for path in FONT_FILES.values()}
     allowed.add(static_path('img/letterhead-logo.png'))
-    if uri in allowed and uri:
-        return uri
-    return ''
+    allowed.update(p for p in extra if p)
+    allowed.discard(None)
+
+    def callback(uri, rel):
+        if uri.startswith('data:'):
+            return uri
+        if uri and uri in allowed:
+            return uri
+        return ''
+    return callback
 
 
-def letter_pdf_context(letter, draft=False):
-    ref_label, recipient = recipient_lines(letter.recipient)
+_link_callback = _make_link_callback()
+
+
+def _resource_policy_kwargs(tmpdir):
+    """
+    Local reads only (fonts, logo, the letterhead copy); nothing from the network.
+    Newer xhtml2pdf confines local reads to one directory, so name ours.
+    """
+    import os
+    from pathlib import Path
+    try:
+        from xhtml2pdf.config.resources import ResourceAccessPolicy
+    except ImportError:  # older xhtml2pdf: link_callback alone decides
+        return {}
+    roots = {Path(tmpdir)}
+    for rel in list(FONT_FILES.values()) + ['img/letterhead-logo.png']:
+        found = static_path(rel)
+        if found:
+            roots.add(Path(os.path.dirname(found)))
+    return {'resource_policy': ResourceAccessPolicy(
+        allow_remote=False, base_dir=Path(str(settings.BASE_DIR)), extra_roots=tuple(roots),
+    )}
+
+
+def resolve_letterhead(letter):
+    """The letterhead the letter is printed on, or None for the built-in header."""
+    from .models import Letterhead
+    lang = letter_language(letter)
+    chosen = getattr(letter, 'letterhead', None) if getattr(letter, 'letterhead_id', None) else None
+    if chosen and chosen.is_active:
+        return chosen
+    return Letterhead.default_for(lang)
+
+
+def _letterhead_file(letterhead, tmpdir):
+    """Copy the letterhead from storage (local disk or R2) to a local file xhtml2pdf can read."""
+    import os
+    suffix = os.path.splitext(letterhead.file.name or '')[1].lower() or '.pdf'
+    if suffix not in ('.pdf', '.png', '.jpg', '.jpeg'):
+        return None
+    path = os.path.join(tmpdir, f'letterhead{suffix}')
+    with letterhead.file.storage.open(letterhead.file.name, 'rb') as src, open(path, 'wb') as dst:
+        dst.write(src.read())
+    return path
+
+
+def letter_pdf_context(letter, draft=False, letterhead=None, letterhead_path=None):
+    lang = letter_language(letter)
+    if lang == 'EN':
+        ref_label, recipient = LABELS['EN']['to'], english_recipient(letter.recipient)
+        subject = english_subject(letter.subject)
+        date_text = gregorian_letter_date(letter.date)
+    else:
+        ref_label, recipient = recipient_lines(letter.recipient)
+        subject = subject_text(letter.subject)
+        date_text = ethiopian_letter_date(letter.date)
     fonts = [
         {'family': family, 'weight': weight, 'style': style, 'path': static_path(path)}
         for (family, weight, style), path in FONT_FILES.items()
@@ -385,13 +482,16 @@ def letter_pdf_context(letter, draft=False):
         'company_en': COMPANY_NAME_EN,
         'reference_no': letter.reference_no or '',
         'draft': draft or not letter.reference_no,
-        'date_et': ethiopian_letter_date(letter.date),
-        'date_gc': letter.date.strftime('%d/%m/%Y') if letter.date else '',
+        'lang': lang,
+        'labels': LABELS[lang],
+        'date_text': date_text,
         'recipient_prefix': ref_label,
         'recipient': recipient,
         'attention_to': (letter.attention_to or '').strip(),
-        'subject': subject_text(letter.subject),
+        'subject': subject,
         'body': prepare_body_for_pdf(letter.body_html),
+        'letterhead': letterhead if letterhead_path else None,
+        'letterhead_path': letterhead_path,
     }
 
 
@@ -401,11 +501,26 @@ class LetterPdfError(Exception):
 
 def render_letter_pdf(letter, draft=False):
     """Return the letter as PDF bytes. Raises LetterPdfError if it cannot be made."""
+    import tempfile
     from xhtml2pdf import pisa
 
-    html = render_to_string('letters/letter_pdf.html', letter_pdf_context(letter, draft=draft))
-    out = io.BytesIO()
-    result = pisa.CreatePDF(src=html, dest=out, link_callback=_link_callback, encoding='utf-8')
+    letterhead = resolve_letterhead(letter)
+    with tempfile.TemporaryDirectory(prefix='lms-letter-') as tmpdir:
+        lh_path = None
+        if letterhead:
+            try:
+                lh_path = _letterhead_file(letterhead, tmpdir)
+            except Exception:
+                logger.warning('Letterhead %s could not be read; using the built-in header', letterhead.pk, exc_info=True)
+        html = render_to_string(
+            'letters/letter_pdf.html',
+            letter_pdf_context(letter, draft=draft, letterhead=letterhead, letterhead_path=lh_path),
+        )
+        out = io.BytesIO()
+        result = pisa.CreatePDF(
+            src=html, dest=out, link_callback=_make_link_callback([lh_path]), encoding='utf-8',
+            **_resource_policy_kwargs(tmpdir),
+        )
     data = out.getvalue()
     if result.err or not data.startswith(b'%PDF-'):
         raise LetterPdfError(f'xhtml2pdf reported {result.err} error(s)')
@@ -471,4 +586,4 @@ def sync_letter_pdf(letter, user, force=False):
     return attachment
 
 
-LETTER_PDF_FIELDS = ('body_html', 'subject', 'recipient', 'attention_to', 'date', 'reference_no', 'letter_type')
+LETTER_PDF_FIELDS = ('body_html', 'subject', 'recipient', 'attention_to', 'date', 'reference_no', 'letter_type', 'letter_language', 'letterhead_id')

@@ -1,0 +1,45 @@
+<form method="post" enctype="multipart/form-data" novalidate>
+  {% csrf_token %}
+  {% for error in form.non_field_errors %}<div class="alert alert-danger py-2 small">{{ error }}</div>{% endfor %}
+  <div class="mb-3">
+    <label class="form-label small fw-semibold" for="{{ form.name.id_for_label }}">Name</label>
+    <input type="text" name="name" id="{{ form.name.id_for_label }}" class="form-control {% if form.name.errors %}is-invalid{% endif %}" value="{{ form.name.value|default:'' }}" placeholder="e.g. Auction Ethiopia – Amharic" required>
+    {% for e in form.name.errors %}<div class="invalid-feedback">{{ e }}</div>{% endfor %}
+  </div>
+  <div class="mb-3">
+    <label class="form-label small fw-semibold" for="{{ form.language.id_for_label }}">Used for</label>
+    <select name="language" id="{{ form.language.id_for_label }}" class="form-select">
+      {% for value, label in form.fields.language.choices %}<option value="{{ value }}" {% if form.language.value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="mb-3">
+    <label class="form-label small fw-semibold" for="{{ form.file.id_for_label }}">File (A4 PDF or picture)</label>
+    {% if form.instance.pk and form.instance.file %}<div class="small text-muted mb-1">Now: {{ form.instance.file.name|cut:"letterheads/" }}. Choose a file only to replace it.</div>{% endif %}
+    <input type="file" name="file" id="{{ form.file.id_for_label }}" accept=".pdf,.png,.jpg,.jpeg" class="form-control {% if form.file.errors %}is-invalid{% endif %}">
+    {% for e in form.file.errors %}<div class="invalid-feedback d-block">{{ e }}</div>{% endfor %}
+    <div class="form-text">Export the letterhead from Word as PDF, or scan it at A4 size. For a PDF, the first page is used.</div>
+  </div>
+  <div class="mb-1 small fw-semibold">Text area: space kept free for the printed header and footer (mm)</div>
+  <div class="row g-2 mb-3">
+    {% for f in form %}{% if f.name == 'margin_top_mm' or f.name == 'margin_bottom_mm' or f.name == 'margin_left_mm' or f.name == 'margin_right_mm' %}
+    <div class="col-6 col-md-3">
+      <label class="form-label small text-muted mb-0" for="{{ f.id_for_label }}">{{ f.name|cut:"margin_"|cut:"_mm"|capfirst }}</label>
+      <input type="number" min="0" max="120" name="{{ f.name }}" id="{{ f.id_for_label }}" value="{{ f.value|default_if_none:'' }}" class="form-control form-control-sm {% if f.errors %}is-invalid{% endif %}">
+      {% for e in f.errors %}<div class="invalid-feedback">{{ e }}</div>{% endfor %}
+    </div>
+    {% endif %}{% endfor %}
+  </div>
+  <div class="form-check mb-2">
+    <input class="form-check-input" type="checkbox" name="is_default" id="id_is_default" {% if form.is_default.value %}checked{% endif %}>
+    <label class="form-check-label small" for="id_is_default">Default for its language</label>
+  </div>
+  <div class="form-check mb-2">
+    <input class="form-check-input" type="checkbox" name="show_page_numbers" id="id_show_page_numbers" {% if form.show_page_numbers.value %}checked{% endif %}>
+    <label class="form-check-label small" for="id_show_page_numbers">Print the reference number and page number at the bottom</label>
+  </div>
+  <div class="form-check mb-3">
+    <input class="form-check-input" type="checkbox" name="is_active" id="id_is_active" {% if form.is_active.value %}checked{% endif %}>
+    <label class="form-check-label small" for="id_is_active">In use</label>
+  </div>
+  <button type="submit" class="btn btn-primary w-100"><i class="bi bi-check2-circle me-1"></i>{{ submit_label }}</button>
+</form>

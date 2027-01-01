@@ -31,7 +31,7 @@ from django.utils.timesince import timesince
 from .filters import LetterFilter
 from .forms import (
     ActionLogForm, AttachmentForm, LetterForm, DepartmentForm, CategoryForm, StaffForm,
-    IncomingLetterForm, OutgoingLetterForm, LetterWriteForm, UserProfileForm, UserPreferencesForm, CustomPasswordChangeForm,
+    IncomingLetterForm, OutgoingLetterForm, LetterWriteForm, LetterheadForm, UserProfileForm, UserPreferencesForm, CustomPasswordChangeForm,
     OldArchiveIncomingForm, OldArchiveOutgoingForm, OldArchiveExcelImportForm,
     ForwardLetterForm, AttachmentReminderSettingsForm, DueReminderSettingsForm, WeeklySummarySettingsForm,
 )
@@ -854,7 +854,12 @@ class LetterDraftPdfPreviewView(LoginRequiredMixin, View):
             recipient=request.POST.get('recipient', '')[:200],
             attention_to=request.POST.get('attention_to', '')[:200],
             body_html=sanitize_letter_html(raw),
+            letter_language=Letter.ENGLISH if request.POST.get('letter_language') == Letter.ENGLISH else Letter.AMHARIC,
         )
+        lh_id = request.POST.get('letterhead')
+        if lh_id and str(lh_id).isdigit():
+            from .models import Letterhead
+            letter.letterhead = Letterhead.objects.filter(pk=int(lh_id), is_active=True).first()
         letter_pk = request.POST.get('letter_pk')
         if letter_pk and str(letter_pk).isdigit():
             existing = Letter.objects.filter(pk=int(letter_pk)).first()
@@ -1131,6 +1136,24 @@ class LetterUpdateView(LoginRequiredMixin, CanEditLetterMixin, UpdateView):
 # ---------------------------------------------------------------------------
 # Write Letter: the letter editor on its own page
 # ---------------------------------------------------------------------------
+def _letterhead_choices_for_page():
+    """What the Write Letter page needs to draw each active letterhead behind the A4 page."""
+    from .models import Letterhead
+    items = []
+    for lh in Letterhead.objects.filter(is_active=True):
+        try:
+            url = '' if lh.is_pdf else lh.file.url
+        except Exception:
+            url = ''
+        items.append({
+            'id': lh.pk, 'name': lh.name, 'language': lh.language, 'is_default': lh.is_default,
+            'is_pdf': lh.is_pdf, 'image_url': url,
+            'top': lh.margin_top_mm, 'bottom': lh.margin_bottom_mm,
+            'left': lh.margin_left_mm, 'right': lh.margin_right_mm,
+        })
+    return items
+
+
 class LetterWriteView(OutgoingLetterCreateView):
     """Write an outgoing letter in the editor; saving registers it with its number."""
     form_class = LetterWriteForm
@@ -1142,6 +1165,7 @@ class LetterWriteView(OutgoingLetterCreateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx['form_title'] = 'Write Letter'
+        ctx['letterheads_data'] = _letterhead_choices_for_page()
         return ctx
 
     def get_success_url(self):
@@ -1169,6 +1193,7 @@ class LetterWriteEditView(LetterUpdateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx['form_title'] = f'Edit Letter: {self.object.reference_no}'
+        ctx['letterheads_data'] = _letterhead_choices_for_page()
         return ctx
 
     def get_success_url(self):
@@ -2139,6 +2164,114 @@ class CategoryDeleteView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, Dele
 
 
 # --- Staff CRUD ---
+# ---------------------------------------------------------------------------
+# Admin: company letterheads for the letter editor
+# ---------------------------------------------------------------------------
+def _keep_one_default(letterhead):
+    """A letterhead saved as default takes over from others of the same language."""
+    from .models import Letterhead
+    if letterhead.is_default:
+        Letterhead.objects.filter(is_default=True, language=letterhead.language).exclude(
+            pk=letterhead.pk,
+        ).update(is_default=False)
+
+
+class LetterheadListView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
+    template_name = 'admin_dashboard/letterheads.html'
+
+    def _render(self, request, form):
+        from .models import Letterhead
+        return render(request, self.template_name, {
+            'letterheads': Letterhead.objects.all(),
+            'form': form,
+        })
+
+    def get(self, request):
+        return self._render(request, LetterheadForm(initial={'is_default': True}))
+
+    def post(self, request):
+        form = LetterheadForm(request.POST, request.FILES)
+        if not form.is_valid():
+            return self._render(request, form)
+        letterhead = form.save(commit=False)
+        letterhead.created_by = request.user
+        letterhead.save()
+        _keep_one_default(letterhead)
+        messages.success(request, f'Letterhead "{letterhead.name}" added. Open "Sample PDF" to check the margins.')
+        return redirect('letters:admin_letterheads')
+
+
+class LetterheadUpdateView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
+    template_name = 'admin_dashboard/letterhead_form.html'
+
+    def get(self, request, pk):
+        from .models import Letterhead
+        letterhead = get_object_or_404(Letterhead, pk=pk)
+        return render(request, self.template_name, {'form': LetterheadForm(instance=letterhead), 'letterhead': letterhead})
+
+    def post(self, request, pk):
+        from .models import Letterhead
+        letterhead = get_object_or_404(Letterhead, pk=pk)
+        old_name = letterhead.file.name
+        form = LetterheadForm(request.POST, request.FILES, instance=letterhead)
+        if not form.is_valid():
+            return render(request, self.template_name, {'form': form, 'letterhead': letterhead})
+        letterhead = form.save()
+        _keep_one_default(letterhead)
+        if old_name and old_name != letterhead.file.name:
+            try:
+                letterhead.file.storage.delete(old_name)
+            except Exception:
+                logger.warning('Could not delete old letterhead file %s', old_name, exc_info=True)
+        messages.success(request, f'Letterhead "{letterhead.name}" saved.')
+        return redirect('letters:admin_letterheads')
+
+
+class LetterheadDeleteView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
+    """Remove a letterhead. Letters that used it fall back to the default; their saved PDFs stay."""
+
+    def post(self, request, pk):
+        from .models import Letterhead
+        letterhead = get_object_or_404(Letterhead, pk=pk)
+        name, file_name = letterhead.name, letterhead.file.name
+        letterhead.delete()
+        try:
+            if file_name:
+                Letterhead._meta.get_field('file').storage.delete(file_name)
+        except Exception:
+            logger.warning('Could not delete letterhead file %s', file_name, exc_info=True)
+        messages.success(request, f'Letterhead "{name}" removed.')
+        return redirect('letters:admin_letterheads')
+
+
+class LetterheadSampleView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
+    """A sample letter on this letterhead, to check the margins before staff use it."""
+
+    def get(self, request, pk):
+        from .models import Letterhead
+        from .letter_body import LetterPdfError, render_letter_pdf
+        letterhead = get_object_or_404(Letterhead, pk=pk)
+        english = letterhead.language == Letterhead.ENGLISH
+        para = ('This is sample text to check where the letter sits on the letterhead. ' * 6) if english else \
+            ('ይህ ደብዳቤው በሌተርሄዱ ላይ የት እንደሚቀመጥ ለማየት የተጻፈ የናሙና ጽሑፍ ነው። ' * 6)
+        sample = Letter(
+            direction=Letter.OUTGOING, reference_no='AE/XXX/0000/00', date=timezone.localdate(),
+            recipient='Sample recipient' if english else 'ናሙና ተቀባይ',
+            subject='Sample subject' if english else 'ናሙና ጉዳይ',
+            letter_language=Letter.ENGLISH if english else Letter.AMHARIC,
+            body_html=f'<p style="text-align:justify;">{para}</p>' * 4,
+        )
+        sample.letterhead = letterhead
+        letterhead.is_active = True  # preview even a switched-off letterhead
+        try:
+            pdf = render_letter_pdf(sample, draft=True)
+        except LetterPdfError:
+            logger.exception('Letterhead sample failed for %s', letterhead.pk)
+            messages.error(request, 'The sample PDF could not be made. Check that the file is an A4 PDF or picture.')
+            return redirect('letters:admin_letterheads')
+        return _pdf_response(pdf, f'letterhead-{letterhead.pk}-sample.pdf')
+
+
 class StaffListView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, ListView):
     model = User
     template_name = 'admin_dashboard/staff_list.html'

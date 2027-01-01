@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+
+{% block title %}Edit letterhead{% endblock %}
+{% block page_title %}Edit letterhead{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb" class="mb-3">
+  <ol class="breadcrumb mb-0">
+    <li class="breadcrumb-item"><a href="{% url 'letters:admin_dashboard' %}" class="text-decoration-none">Admin</a></li>
+    <li class="breadcrumb-item"><a href="{% url 'letters:admin_letterheads' %}" class="text-decoration-none">Letterheads</a></li>
+    <li class="breadcrumb-item active" aria-current="page">{{ letterhead.name }}</li>
+  </ol>
+</nav>
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card card-glass shadow-sm">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <h6 class="mb-0"><i class="bi bi-file-earmark-richtext me-2"></i>{{ letterhead.name }}</h6>
+        <a href="{% url 'letters:admin_letterhead_sample' letterhead.pk %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary"><i class="bi bi-file-earmark-pdf"></i> Sample PDF</a>
+      </div>
+      <div class="card-body">
+        {% include 'admin_dashboard/includes/letterhead_fields.html' with submit_label='Save letterhead' %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

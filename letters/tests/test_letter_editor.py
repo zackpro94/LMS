@@ -16,7 +16,7 @@ from letters.letter_body import (
     body_is_empty, prepare_body_for_pdf, recipient_lines, render_letter_pdf,
     sanitize_letter_html, subject_text, sync_letter_pdf,
 )
-from letters.models import ActionLog, Attachment, Department, Letter
+from letters.models import ActionLog, Attachment, Department, Letter, Letterhead
 
 
 def _png_data_uri(width=40, height=20):
@@ -203,6 +203,7 @@ class LetterEditorViewTest(LetterStorageMixin, TestCase):
             'assigned_person': self.user.pk,
             'status': Letter.DRAFTED,
             'body_html': BODY,
+            'letter_language': Letter.AMHARIC,
         }
         data.update(overrides)
         return self.client.post(reverse('letters:letter_write'), data)
@@ -331,6 +332,7 @@ class LetterEditorViewTest(LetterStorageMixin, TestCase):
             'attention_to': letter.attention_to, 'subject': letter.subject,
             'priority': letter.priority, 'assigned_department': self.dept.pk,
             'assigned_person': self.user.pk, 'status': letter.status, 'body_html': letter.body_html,
+            'letter_language': letter.letter_language,
         }
         data.update(overrides)
         return self.client.post(reverse(view, args=[letter.pk]), data)
@@ -448,3 +450,296 @@ class LetterEditorViewTest(LetterStorageMixin, TestCase):
         sync_letter_pdf(letter, self.user, force=True)
         sync_letter_pdf(letter, self.user, force=True)
         self.assertEqual(letter.attachments.filter(is_generated_letter=True).count(), 1)
+
+
+class LetterLanguageTest(LetterStorageMixin, TestCase):
+    """Amharic letters: Amharic labels + Ethiopian date. English: English labels + Gregorian date."""
+
+    def setUp(self):
+        super().setUp()
+        self.user = User.objects.create_user('writer', password='pw')
+        self.dept = Department.objects.create(name='Finance', code='FIN')
+        self.dept.users.add(self.user)
+        self.client.login(username='writer', password='pw')
+        import datetime
+        self.day = datetime.date(2027, 1, 1)  # 23/04/2019 in the Ethiopian calendar
+
+    def _letter(self, lang, **kw):
+        data = dict(
+            direction=Letter.OUTGOING, date=self.day, recipient='Ethio Telecom', attention_to='Procurement',
+            subject='Bid document sale', assigned_department=self.dept, created_by=self.user,
+            body_html='<p>Dear Sir/Madam,</p>', letter_language=lang,
+        )
+        data.update(kw)
+        return Letter.objects.create(**data)
+
+    def test_default_is_amharic(self):
+        letter = Letter.objects.create(direction=Letter.OUTGOING, date=self.day, subject='S',
+                                       assigned_department=self.dept, created_by=self.user)
+        self.assertEqual(letter.letter_language, Letter.AMHARIC)
+
+    def test_amharic_letter_has_amharic_labels_and_ethiopian_date(self):
+        text, _pages = _pdf_text(render_letter_pdf(self._letter(Letter.AMHARIC)))
+        for expected in ('ቁጥር', 'ቀን', '23/04/2019 ዓ.ም', 'ለ', 'ጉዳዩ', 'ትኩረት'):
+            self.assertIn(expected, text)
+        for unexpected in ('Subject:', 'Ref. No.', 'January'):
+            self.assertNotIn(unexpected, text)
+
+    def test_english_letter_has_english_labels_and_gregorian_date(self):
+        letter = self._letter(Letter.ENGLISH, recipient='To: Ethio Telecom', subject='Subject: Bid document sale')
+        text, _pages = _pdf_text(render_letter_pdf(letter))
+        for expected in ('Ref. No.', letter.reference_no, 'Date:', '1 January 2027', 'To:', 'Ethio Telecom',
+                         'Attn: Procurement', 'Subject: Bid document sale', 'Page 1 / 1'):
+            self.assertIn(expected, text)
+        for unexpected in ('ቁጥር', 'ቀን', 'ዓ.ም', 'ጉዳዩ', 'ትኩረት'):
+            self.assertNotIn(unexpected, text)
+        self.assertEqual(text.count('Subject:'), 1)
+        self.assertEqual(text.count('To:'), 1)
+
+    def test_english_letter_strips_amharic_prefixes_too(self):
+        letter = self._letter(Letter.ENGLISH, recipient='ለ Ethio Telecom', subject='ጉዳዩ፦ Bid')
+        text, _pages = _pdf_text(render_letter_pdf(letter))
+        self.assertIn('Subject: Bid', text)
+        self.assertNotIn('ለ', text)
+
+    def test_write_page_has_language_choice(self):
+        page = self.client.get(reverse('letters:letter_write'))
+        self.assertContains(page, 'name="letter_language"')
+        self.assertContains(page, 'Amharic (አማርኛ)')
+        self.assertContains(page, "id_letter_language")
+
+    def test_write_english_letter_attaches_english_pdf(self):
+        self.client.post(reverse('letters:letter_write'), {
+            'direction': Letter.OUTGOING, 'letter_language': Letter.ENGLISH, 'letter_type': Letter.DIGITAL,
+            'date': self.day.isoformat(), 'recipient': 'Ethio Telecom', 'subject': 'Bid',
+            'priority': Letter.NORMAL, 'assigned_department': self.dept.pk, 'assigned_person': self.user.pk,
+            'status': Letter.DRAFTED, 'body_html': '<p>Dear Sir/Madam,</p>',
+        })
+        letter = Letter.objects.get()
+        self.assertEqual(letter.letter_language, Letter.ENGLISH)
+        text, _pages = _pdf_text(self._read(letter.attachments.get(is_generated_letter=True)))
+        self.assertIn('1 January 2027', text)
+        self.assertIn('Subject: Bid', text)
+
+    def test_changing_language_redoes_pdf(self):
+        letter = self._letter(Letter.AMHARIC)
+        letter.assigned_person = self.user
+        letter.save()
+        sync_letter_pdf(letter, self.user)
+        data = {
+            'direction': Letter.OUTGOING, 'letter_language': Letter.ENGLISH, 'letter_type': Letter.DIGITAL,
+            'date': self.day.isoformat(), 'recipient': letter.recipient, 'attention_to': letter.attention_to,
+            'subject': letter.subject, 'priority': letter.priority, 'assigned_department': self.dept.pk,
+            'assigned_person': self.user.pk, 'status': letter.status, 'body_html': letter.body_html,
+        }
+        self.client.post(reverse('letters:letter_write_edit', args=[letter.pk]), data)
+        text, _pages = _pdf_text(self._read(letter.attachments.get(is_generated_letter=True)))
+        self.assertIn('1 January 2027', text)
+        self.assertNotIn('ዓ.ም', text)
+
+    def test_preview_follows_language(self):
+        response = self.client.post(reverse('letters:letter_pdf_preview'), {
+            'body_html': '<p>x</p>', 'subject': 'Bid', 'recipient': 'R',
+            'date': self.day.isoformat(), 'letter_language': 'EN',
+        })
+        text, _pages = _pdf_text(response.content)
+        self.assertIn('Given on saving', text)
+        self.assertIn('1 January 2027', text)
+
+
+def _letterhead_pdf_bytes(label='COMPANY LETTERHEAD'):
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    c.setFillColorRGB(0.1, 0.3, 0.7)
+    c.rect(0, 770, 595, 72, fill=1, stroke=0)
+    c.setFillColorRGB(1, 1, 1)
+    c.drawString(40, 800, label)
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def _letterhead_png_bytes():
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new('RGB', (620, 877), (20, 120, 60)).save(buf, format='PNG')
+    return buf.getvalue()
+
+
+class LetterheadTest(LetterStorageMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        from django.contrib.auth.models import Group
+        self.admin = User.objects.create_user('boss', password='pw')
+        self.admin.groups.add(Group.objects.get_or_create(name='Admin')[0])
+        self.user = User.objects.create_user('writer', password='pw')
+        self.dept = Department.objects.create(name='Finance', code='FIN')
+        self.dept.users.add(self.user)
+        import datetime
+        self.day = datetime.date(2027, 1, 1)
+        self._lh_storage = Letterhead._meta.get_field('file').storage
+        self._lh_old = self._lh_storage._storage
+        self._lh_storage._storage = FileSystemStorage(location=self._media, base_url='/media/')
+
+    def tearDown(self):
+        self._lh_storage._storage = self._lh_old
+        super().tearDown()
+
+    def _upload(self, name='AE Amharic', language='AM', filename='lh.pdf', content=None, default=True, **extra):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.client.login(username='boss', password='pw')
+        data = {
+            'name': name, 'language': language,
+            'file': SimpleUploadedFile(filename, content if content is not None else _letterhead_pdf_bytes()),
+            'margin_top_mm': 40, 'margin_bottom_mm': 25, 'margin_left_mm': 20, 'margin_right_mm': 20,
+            'is_active': 'on',
+        }
+        if default:
+            data['is_default'] = 'on'
+        data.update(extra)
+        return self.client.post(reverse('letters:admin_letterheads'), data)
+
+    def _letter(self, **kw):
+        data = dict(direction=Letter.OUTGOING, date=self.day, recipient='Ethio Telecom', subject='Bid',
+                    assigned_department=self.dept, created_by=self.user, body_html='<p>Body text</p>')
+        data.update(kw)
+        return Letter.objects.create(**data)
+
+    def test_admin_uploads_pdf_letterhead(self):
+        response = self._upload()
+        self.assertRedirects(response, reverse('letters:admin_letterheads'), fetch_redirect_response=False)
+        lh = Letterhead.objects.get()
+        self.assertTrue(lh.is_pdf)
+        self.assertTrue(lh.is_default)
+        self.assertEqual(lh.created_by, self.admin)
+        page = self.client.get(reverse('letters:admin_letterheads'))
+        self.assertContains(page, 'AE Amharic')
+        self.assertContains(page, reverse('letters:admin_letterhead_sample', args=[lh.pk]))
+
+    def test_regular_staff_cannot_manage_letterheads(self):
+        self.client.login(username='writer', password='pw')
+        response = self.client.get(reverse('letters:admin_letterheads'))
+        self.assertNotEqual(response.status_code, 200)
+
+    def test_rejects_files_that_are_not_pdf_or_picture(self):
+        self._upload(filename='lh.pdf', content=b'not a pdf')
+        self._upload(filename='lh.exe', content=b'MZ...')
+        self._upload(filename='lh.png', content=b'not a png')
+        self.assertEqual(Letterhead.objects.count(), 0)
+
+    def test_pdf_uses_default_letterhead_of_the_language(self):
+        self._upload()
+        text, _pages = _pdf_text(render_letter_pdf(self._letter()))
+        self.assertIn('COMPANY LETTERHEAD', text)  # drawn behind the page
+        self.assertNotIn('ኦክሽን ኢትዮጵያ', text)  # built-in header is replaced
+        self.assertIn('ቁጥር', text)
+        self.assertIn('Body text', text)
+
+    def test_english_letter_ignores_amharic_only_letterhead(self):
+        self._upload(language='AM')
+        text, _pages = _pdf_text(render_letter_pdf(self._letter(letter_language=Letter.ENGLISH)))
+        self.assertNotIn('COMPANY LETTERHEAD', text)
+        self.assertIn('AUCTION ETHIOPIA', text)
+
+    def test_language_specific_default_wins_over_any(self):
+        self._upload(name='Both', language='ANY', content=_letterhead_pdf_bytes('BOTH LETTERHEAD'))
+        self._upload(name='English', language='EN', content=_letterhead_pdf_bytes('ENGLISH LETTERHEAD'))
+        en, _ = _pdf_text(render_letter_pdf(self._letter(letter_language=Letter.ENGLISH)))
+        am, _ = _pdf_text(render_letter_pdf(self._letter()))
+        self.assertIn('ENGLISH LETTERHEAD', en)
+        self.assertIn('BOTH LETTERHEAD', am)
+
+    def test_one_default_per_language(self):
+        self._upload(name='First')
+        self._upload(name='Second')
+        self.assertEqual(list(Letterhead.objects.filter(is_default=True).values_list('name', flat=True)), ['Second'])
+
+    def test_letter_can_pick_a_letterhead(self):
+        self._upload(name='Default', content=_letterhead_pdf_bytes('DEFAULT ONE'))
+        self._upload(name='Tender', default=False, content=_letterhead_pdf_bytes('TENDER ONE'))
+        tender = Letterhead.objects.get(name='Tender')
+        text, _ = _pdf_text(render_letter_pdf(self._letter(letterhead=tender)))
+        self.assertIn('TENDER ONE', text)
+        self.assertNotIn('DEFAULT ONE', text)
+
+    def test_switched_off_letterhead_falls_back(self):
+        self._upload(name='Old', content=_letterhead_pdf_bytes('OLD ONE'))
+        old = Letterhead.objects.get()
+        letter = self._letter(letterhead=old)
+        old.is_active = False
+        old.is_default = False
+        old.save()
+        letter.refresh_from_db()
+        text, _ = _pdf_text(render_letter_pdf(letter))
+        self.assertNotIn('OLD ONE', text)
+        self.assertIn('AUCTION ETHIOPIA', text)
+
+    def test_picture_letterhead_renders(self):
+        self._upload(filename='lh.png', content=_letterhead_png_bytes())
+        data = render_letter_pdf(self._letter())
+        self.assertTrue(data.startswith(b'%PDF-'))
+        self.assertIn(b'/Image', data)
+
+    def test_unreadable_letterhead_file_falls_back_to_builtin(self):
+        self._upload()
+        lh = Letterhead.objects.get()
+        lh.file.storage.delete(lh.file.name)
+        text, _ = _pdf_text(render_letter_pdf(self._letter()))
+        self.assertIn('AUCTION ETHIOPIA', text)
+
+    def test_sample_pdf(self):
+        self._upload()
+        lh = Letterhead.objects.get()
+        response = self.client.get(reverse('letters:admin_letterhead_sample', args=[lh.pk]))
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+        text, _ = _pdf_text(response.content)
+        self.assertIn('COMPANY LETTERHEAD', text)
+
+    def test_edit_and_delete(self):
+        self._upload()
+        lh = Letterhead.objects.get()
+        self.client.post(reverse('letters:admin_letterhead_edit', args=[lh.pk]), {
+            'name': 'Renamed', 'language': 'ANY', 'margin_top_mm': 50, 'margin_bottom_mm': 20,
+            'margin_left_mm': 25, 'margin_right_mm': 25, 'is_active': 'on',
+        })
+        lh.refresh_from_db()
+        self.assertEqual((lh.name, lh.margin_top_mm, lh.is_default), ('Renamed', 50, False))
+        letter = self._letter(letterhead=lh)
+        self.client.post(reverse('letters:admin_letterhead_delete', args=[lh.pk]))
+        self.assertEqual(Letterhead.objects.count(), 0)
+        letter.refresh_from_db()
+        self.assertIsNone(letter.letterhead)
+
+    def test_margin_limit(self):
+        self._upload(margin_top_mm=300)
+        self.assertEqual(Letterhead.objects.count(), 0)
+
+    def test_write_page_lists_letterheads(self):
+        self._upload()
+        self.client.login(username='writer', password='pw')
+        page = self.client.get(reverse('letters:letter_write'))
+        self.assertContains(page, 'name="letterhead"')
+        self.assertContains(page, 'id="lw-letterheads"')
+        self.assertContains(page, 'AE Amharic')
+
+    def test_write_with_letterhead_attaches_pdf_on_it(self):
+        self._upload(content=_letterhead_pdf_bytes('ON LETTERHEAD'))
+        lh = Letterhead.objects.get()
+        self.client.login(username='writer', password='pw')
+        self.client.post(reverse('letters:letter_write'), {
+            'direction': Letter.OUTGOING, 'letter_language': 'AM', 'letterhead': lh.pk,
+            'letter_type': Letter.DIGITAL, 'date': self.day.isoformat(), 'recipient': 'R', 'subject': 'S',
+            'priority': Letter.NORMAL, 'assigned_department': self.dept.pk, 'assigned_person': self.user.pk,
+            'status': Letter.DRAFTED, 'body_html': '<p>x</p>',
+        })
+        letter = Letter.objects.get()
+        self.assertEqual(letter.letterhead, lh)
+        text, _ = _pdf_text(self._read(letter.attachments.get(is_generated_letter=True)))
+        self.assertIn('ON LETTERHEAD', text)
+
+    def test_admin_dashboard_links_letterheads(self):
+        self.client.login(username='boss', password='pw')
+        page = self.client.get(reverse('letters:admin_dashboard'))
+        self.assertContains(page, reverse('letters:admin_letterheads'))
