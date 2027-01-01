@@ -1,0 +1,51 @@
+<form method="post" enctype="multipart/form-data" novalidate>
+  {% csrf_token %}
+  {% for error in form.non_field_errors %}<div class="alert alert-danger py-2 small">{{ error }}</div>{% endfor %}
+  <div class="row g-2 mb-3">
+    <div class="col-7">
+      <label class="form-label small fw-semibold" for="{{ form.name.id_for_label }}">Name</label>
+      <input type="text" name="name" id="{{ form.name.id_for_label }}" class="form-control {% if form.name.errors %}is-invalid{% endif %}" value="{{ form.name.value|default:'' }}" placeholder="e.g. CEO signature" required>
+      {% for e in form.name.errors %}<div class="invalid-feedback">{{ e }}</div>{% endfor %}
+    </div>
+    <div class="col-5">
+      <label class="form-label small fw-semibold" for="{{ form.kind.id_for_label }}">Kind</label>
+      <select name="kind" id="{{ form.kind.id_for_label }}" class="form-select">
+        {% for value, label in form.fields.kind.choices %}<option value="{{ value }}" {% if form.kind.value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="mb-3">
+    <label class="form-label small fw-semibold" for="{{ form.image.id_for_label }}">Picture (PNG or JPG)</label>
+    {% if form.instance.pk and form.instance.image %}<div class="small text-muted mb-1">A picture is saved. Choose a file only to replace it.</div>{% endif %}
+    <input type="file" name="image" id="{{ form.image.id_for_label }}" accept=".png,.jpg,.jpeg" class="form-control {% if form.image.errors %}is-invalid{% endif %}">
+    {% for e in form.image.errors %}<div class="invalid-feedback d-block">{{ e }}</div>{% endfor %}
+    <div class="form-text">A PNG with a see-through background looks best. Scan the stamp or signature on white paper and crop it closely.</div>
+  </div>
+  <div class="mb-3">
+    <label class="form-label small fw-semibold" for="{{ form.width_mm.id_for_label }}">Printed width (mm)</label>
+    <input type="number" min="10" max="80" name="width_mm" id="{{ form.width_mm.id_for_label }}" value="{{ form.width_mm.value|default_if_none:'' }}" class="form-control form-control-sm {% if form.width_mm.errors %}is-invalid{% endif %}" style="max-width: 120px;">
+    {% for e in form.width_mm.errors %}<div class="invalid-feedback">{{ e }}</div>{% endfor %}
+  </div>
+  <div class="row g-2 mb-3">
+    <div class="col-6">
+      <label class="form-label small fw-semibold" for="{{ form.signer_name.id_for_label }}">Name under signature</label>
+      <input type="text" name="signer_name" id="{{ form.signer_name.id_for_label }}" class="form-control form-control-sm" value="{{ form.signer_name.value|default:'' }}" placeholder="Signatures only">
+    </div>
+    <div class="col-6">
+      <label class="form-label small fw-semibold" for="{{ form.signer_title.id_for_label }}">Job title</label>
+      <input type="text" name="signer_title" id="{{ form.signer_title.id_for_label }}" class="form-control form-control-sm" value="{{ form.signer_title.value|default:'' }}" placeholder="Signatures only">
+    </div>
+  </div>
+  <div class="mb-3">
+    <label class="form-label small fw-semibold" for="{{ form.allowed_users.id_for_label }}">Who may use it</label>
+    {{ form.allowed_users }}
+    {% for e in form.allowed_users.errors %}<div class="invalid-feedback d-block">{{ e }}</div>{% endfor %}
+    <div class="form-text">{{ form.allowed_users.help_text }}</div>
+  </div>
+  <div class="form-check mb-3">
+    <input class="form-check-input" type="checkbox" name="is_active" id="id_is_active" {% if form.is_active.value %}checked{% endif %}>
+    <label class="form-check-label small" for="id_is_active">In use</label>
+  </div>
+  <button type="submit" class="btn btn-primary w-100"><i class="bi bi-check2-circle me-1"></i>{{ submit_label }}</button>
+</form>
+<script>document.addEventListener('DOMContentLoaded', function () { var s = document.getElementById('{{ form.allowed_users.id_for_label }}'); if (s) s.classList.add('form-select'); });</script>

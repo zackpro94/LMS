@@ -17,7 +17,7 @@
   @page {
     size: a4 portrait;
     margin: {{ letterhead.margin_top_mm }}mm {{ letterhead.margin_right_mm }}mm {{ letterhead.margin_bottom_mm }}mm {{ letterhead.margin_left_mm }}mm;
-    background-image: url("{{ letterhead_path }}");
+    {% if not copy %}background-image: url("{{ letterhead_path }}");{% endif %}
     {% if letterhead.show_page_numbers %}
     @frame footer {
       -pdf-frame-content: page-footer;
@@ -68,11 +68,17 @@
   .subject { text-align: center; font-weight: bold; text-decoration: underline; margin: 6pt 0 12pt 0; }
   .draft { color: #b45309; }
   .footer { font-size: 8pt; color: #777777; text-align: center; }
+  .copy-mark { font-size: 10pt; font-weight: bold; color: #555555; letter-spacing: 1pt; }
+  table.marks, table.marks td { border: none; padding: 0; }
+  table.marks { margin: 10pt 0 0 0; }
+  .signer-name { font-weight: bold; margin: 2pt 0 0 0; }
+  .signer-title { margin: 0; }
 </style>
 </head>
 <body>
-  {% if letterhead %}
+  {% if letterhead or copy %}
   <div class="lh-meta" style="margin-bottom: 14pt;">
+    {% if copy %}<span class="copy-mark">{{ labels.copy }}</span><br>{% endif %}
     {{ labels.ref }} {% if draft %}<span class="draft">{% if reference_no %}{{ reference_no }}{% else %}{{ labels.pending }}{% endif %}</span>{% else %}<b>{{ reference_no }}</b>{% endif %}<br>
     {{ labels.date }} {{ date_text|default:"—" }}
   </div>
@@ -103,6 +109,27 @@
   {% if subject %}<p class="subject">{{ labels.subject }} {{ subject }}</p>{% endif %}
 
   <div class="letter-body">{{ body|safe }}</div>
+
+  {% if signature_mark or stamp_mark %}
+  <table class="marks">
+    <tr>
+      {% if signature_mark %}
+      <td style="width: {{ signature_mark.cell_width }}pt; vertical-align: bottom;">
+        <img src="{{ signature_mark.path }}" style="width: {{ signature_mark.width }}pt; height: {{ signature_mark.height }}pt;">
+        {% if signature_mark.name %}<p class="signer-name">{{ signature_mark.name }}</p>{% endif %}
+        {% if signature_mark.title %}<p class="signer-title">{{ signature_mark.title }}</p>{% endif %}
+      </td>
+      <td style="width: 12pt;"></td>
+      {% endif %}
+      {% if stamp_mark %}
+      <td style="width: {{ stamp_mark.cell_width }}pt; vertical-align: middle;">
+        <img src="{{ stamp_mark.path }}" style="width: {{ stamp_mark.width }}pt; height: {{ stamp_mark.height }}pt;">
+      </td>
+      {% endif %}
+      <td></td>
+    </tr>
+  </table>
+  {% endif %}
 
   {% if not letterhead or letterhead.show_page_numbers %}
   <div id="page-footer" class="footer">

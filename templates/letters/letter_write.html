@@ -53,6 +53,9 @@
 
   .lw-page { position: relative; background-repeat: no-repeat; background-size: 100% 100%; }
   .lw-page.lw-has-lh .lw-builtin { display: none !important; }
+  .lw-marks { display: flex; align-items: flex-end; gap: 4mm; margin-top: 4mm; }
+  .lw-mark img { display: block; height: auto; }
+  .lw-mark__name { font-weight: 700; margin-top: 1mm; }
   .lw-page.lw-has-lh .lw-head { justify-content: flex-end; }
   .lw-lh-note { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; justify-content: center;
                 border-bottom: 1px dashed #94a3b8; background: repeating-linear-gradient(45deg, #f8fafc, #f8fafc 8px, #eef2f7 8px, #eef2f7 16px);
@@ -167,6 +170,16 @@
           </div>
           {% include 'letters/includes/lw_field.html' with field=form.category icon='bi-tag' %}
 
+          <div class="lw-group-title">Signature, stamp &amp; copy</div>
+          {% if form.signature %}{% include 'letters/includes/lw_field.html' with field=form.signature icon='bi-pen' help=form.signature.help_text %}{% endif %}
+          {% if form.stamp %}{% include 'letters/includes/lw_field.html' with field=form.stamp icon='bi-patch-check' help=form.stamp.help_text %}{% endif %}
+          {% if not form.has_mark_fields %}<div class="form-text mb-2"><i class="bi bi-info-circle me-1"></i>No stamp or signature has been allowed for you. Admins add them under Admin › Stamps &amp; signatures.</div>{% endif %}
+          <div class="form-check mb-2">
+            {{ form.include_file_copy }}
+            <label class="form-check-label small" for="{{ form.include_file_copy.id_for_label }}">{{ form.include_file_copy.label }}</label>
+            <div class="form-text">Open PDF and Preview PDF add a second copy without the letterhead, for the file. The PDF saved with a digital letter stays one copy.</div>
+          </div>
+
           <div class="lw-group-title">Reference number &amp; assignment</div>
           {% include 'letters/includes/lw_field.html' with field=form.assigned_department icon='bi-building' help='The reference number uses this department’s code.' %}
           {% include 'letters/includes/lw_field.html' with field=form.assigned_person icon='bi-person-workspace' %}
@@ -232,6 +245,12 @@
               <p class="lw-subject" id="lw-subject"></p>
               <p class="lw-auto-note"><i class="bi bi-magic"></i> The lines above come from "Letter details" and are printed on the PDF. Start writing below.</p>
               <div id="letter-editor"></div>
+              <div class="lw-marks" id="lw-marks" style="display:none">
+                <div class="lw-mark lw-mark--sig" id="lw-mark-sig" style="display:none">
+                  <img alt="" id="lw-mark-sig-img"><div class="lw-mark__name" id="lw-mark-sig-name"></div><div id="lw-mark-sig-title"></div>
+                </div>
+                <div class="lw-mark" id="lw-mark-stamp" style="display:none"><img alt="" id="lw-mark-stamp-img"></div>
+              </div>
             </div>
           </div>
           <div class="lw-foot">
@@ -267,6 +286,7 @@
 
 {% block extra_js %}
 {{ letterheads_data|json_script:"lw-letterheads" }}
+{{ marks_data|json_script:"lw-marks-data" }}
 <script src="{% static 'js/ethiopian_calendar.js' %}"></script>
 <script>
 (function () {
@@ -566,7 +586,33 @@
     }
   }
 
+  let MARKS = [];
+  try { MARKS = JSON.parse(document.getElementById('lw-marks-data').textContent) || []; } catch (e) { MARKS = []; }
+
+  function showMark(selectId, boxId, imgId, nameId, titleId) {
+    const sel = document.getElementById(selectId);
+    const box = document.getElementById(boxId);
+    const mark = sel && sel.value ? MARKS.find(function (m) { return String(m.id) === sel.value; }) : null;
+    if (!box) return false;
+    if (!mark || !mark.image_url) { box.style.display = 'none'; return false; }
+    const img = document.getElementById(imgId);
+    img.src = mark.image_url;
+    img.style.width = mark.width_mm + 'mm';
+    if (nameId) document.getElementById(nameId).textContent = mark.signer_name || '';
+    if (titleId) document.getElementById(titleId).textContent = mark.signer_title || '';
+    box.style.display = '';
+    return true;
+  }
+
+  function applyMarks() {
+    const a = showMark('id_signature', 'lw-mark-sig', 'lw-mark-sig-img', 'lw-mark-sig-name', 'lw-mark-sig-title');
+    const b = showMark('id_stamp', 'lw-mark-stamp', 'lw-mark-stamp-img');
+    const wrap = document.getElementById('lw-marks');
+    if (wrap) wrap.style.display = (a || b) ? 'flex' : 'none';
+  }
+
   function refresh() {
+    applyMarks();
     const langEl = document.getElementById('id_letter_language');
     const lang = langEl && langEl.value === 'EN' ? 'EN' : 'AM';
     const L = LABELS[lang];
@@ -646,7 +692,7 @@
       : 'Hardcopy: no PDF is attached automatically. You can still attach or print it from the letter page.';
   }
 
-  ['id_letter_language', 'id_letterhead', 'id_recipient', 'id_attention_to', 'id_subject', 'id_date', 'id_ethiopian_date', 'id_assigned_department', 'id_letter_type']
+  ['id_letter_language', 'id_letterhead', 'id_signature', 'id_stamp', 'id_recipient', 'id_attention_to', 'id_subject', 'id_date', 'id_ethiopian_date', 'id_assigned_department', 'id_letter_type']
     .forEach(function (id) {
       const el = document.getElementById(id);
       if (el) { el.addEventListener('input', refresh); el.addEventListener('change', refresh); }

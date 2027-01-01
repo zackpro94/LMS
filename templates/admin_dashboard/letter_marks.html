@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+
+{% block title %}Stamps &amp; signatures{% endblock %}
+{% block page_title %}Stamps &amp; signatures{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb mb-0">
+      <li class="breadcrumb-item"><a href="{% url 'letters:admin_dashboard' %}" class="text-decoration-none">Admin</a></li>
+      <li class="breadcrumb-item active" aria-current="page">Stamps &amp; signatures</li>
+    </ol>
+  </nav>
+  <a href="{% url 'letters:letter_write' %}" class="btn btn-outline-primary btn-sm"><i class="bi bi-pencil-square me-1"></i>Write Letter</a>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card card-glass shadow-sm">
+      <div class="card-header">
+        <h6 class="mb-0"><i class="bi bi-patch-check me-2"></i>Stamps and signatures</h6>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table mb-0 align-middle" style="font-size: 0.9rem;">
+            <thead>
+              <tr><th>Picture</th><th>Name</th><th>Who may use it</th><th class="text-end">Actions</th></tr>
+            </thead>
+            <tbody>
+              {% for m in marks %}
+              <tr>
+                <td style="width: 90px;">{% if m.image %}<img src="{{ m.image.url }}" alt="" style="max-width: 80px; max-height: 60px; object-fit: contain;">{% endif %}</td>
+                <td>
+                  <strong>{{ m.name }}</strong>
+                  <div class="small text-muted">{{ m.get_kind_display }} · {{ m.width_mm }} mm{% if m.signer_name %} · {{ m.signer_name }}{% endif %}</div>
+                  {% if not m.is_active %}<span class="badge bg-secondary-subtle text-secondary">Off</span>{% endif %}
+                </td>
+                <td class="small">
+                  Admins{% for u in m.allowed_users.all %}, {{ u.get_full_name|default:u.username }}{% endfor %}
+                </td>
+                <td class="text-end text-nowrap">
+                  <a href="{% url 'letters:admin_letter_mark_edit' m.pk %}" class="btn btn-sm btn-outline-secondary" title="Edit"><i class="bi bi-pencil"></i></a>
+                  <form method="post" action="{% url 'letters:admin_letter_mark_delete' m.pk %}" class="d-inline" onsubmit="return confirm('Remove this? Letters will no longer print it; PDFs already saved keep it.');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Remove"><i class="bi bi-trash"></i></button>
+                  </form>
+                </td>
+              </tr>
+              {% empty %}
+              <tr><td colspan="4" class="text-center text-muted py-4">No stamp or signature yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <p class="small text-muted mt-2 mb-0"><i class="bi bi-info-circle me-1"></i>On Write Letter, people allowed here can pick a signature and a stamp for a letter. They are printed after the letter text, on the letter PDF and the file copy.</p>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card card-glass shadow-sm" id="upload">
+      <div class="card-header"><h6 class="mb-0"><i class="bi bi-cloud-upload me-2"></i>Add a stamp or signature</h6></div>
+      <div class="card-body">
+        {% include 'admin_dashboard/includes/letter_mark_fields.html' with submit_label='Add' %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

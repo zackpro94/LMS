@@ -128,6 +128,74 @@ class Letterhead(models.Model):
                 or qs.filter(language=cls.ANY).first())
 
 
+class LetterMark(models.Model):
+    """
+    A company stamp (ማኅተም) or a signature (ፊርማ) picture that can be printed
+    on letters written in the letter editor. Admins upload them; only admins
+    and the people listed in allowed_users can put one on a letter.
+    """
+    STAMP = 'STAMP'
+    SIGNATURE = 'SIGNATURE'
+    KIND_CHOICES = [
+        (STAMP, 'Stamp (ማኅተም)'),
+        (SIGNATURE, 'Signature (ፊርማ)'),
+    ]
+
+    name = models.CharField(max_length=100, help_text='For example "Company stamp" or "CEO signature".')
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=SIGNATURE)
+    image = models.FileField(
+        upload_to='letter-marks/%Y/',
+        storage=R2Storage(),
+        help_text='PNG (best with a see-through background) or JPG.',
+    )
+    width_mm = models.PositiveSmallIntegerField(
+        default=40, help_text='How wide it is printed on the letter, in mm.',
+    )
+    signer_name = models.CharField(
+        max_length=150, blank=True, help_text='Signatures only: printed under the signature.',
+    )
+    signer_title = models.CharField(
+        max_length=150, blank=True, help_text='Signatures only: job title printed under the name.',
+    )
+    allowed_users = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, blank=True, related_name='usable_letter_marks',
+        help_text='Who may put this on a letter. Admins always can.',
+    )
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['kind', 'name']
+
+    def __str__(self):
+        return self.name
+
+    @staticmethod
+    def user_is_admin(user):
+        return bool(user and user.is_authenticated and (
+            user.is_superuser or user.groups.filter(name='Admin').exists()
+        ))
+
+    @classmethod
+    def usable_by(cls, user, kind=None):
+        """Active stamps/signatures this user may put on a letter."""
+        qs = cls.objects.filter(is_active=True)
+        if kind:
+            qs = qs.filter(kind=kind)
+        if not (user and user.is_authenticated):
+            return qs.none()
+        if cls.user_is_admin(user):
+            return qs
+        return qs.filter(allowed_users=user).distinct()
+
+    def can_be_used_by(self, user):
+        return self.is_active and self.usable_by(user, self.kind).filter(pk=self.pk).exists()
+
+
 class Letter(models.Model):
     """Core model representing an incoming or outgoing letter."""
 
@@ -289,6 +357,20 @@ class Letter(models.Model):
         'Letterhead', on_delete=models.SET_NULL, null=True, blank=True, related_name='letters',
         help_text='Letterhead for the PDF. Empty: the default letterhead for the letter\'s language, '
                   'or the built-in LMS header if there is none.',
+    )
+    stamp = models.ForeignKey(
+        'LetterMark', on_delete=models.SET_NULL, null=True, blank=True, related_name='stamped_letters',
+        limit_choices_to={'kind': 'STAMP'},
+        help_text='Company stamp printed on the letter PDF.',
+    )
+    signature = models.ForeignKey(
+        'LetterMark', on_delete=models.SET_NULL, null=True, blank=True, related_name='signed_letters',
+        limit_choices_to={'kind': 'SIGNATURE'},
+        help_text='Signature printed on the letter PDF.',
+    )
+    include_file_copy = models.BooleanField(
+        default=False,
+        help_text='When printing, add a copy of the letter without the letterhead for the file (ግልባጭ).',
     )
     body_html = models.TextField(
         blank=True,

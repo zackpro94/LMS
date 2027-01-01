@@ -31,7 +31,7 @@ from django.utils.timesince import timesince
 from .filters import LetterFilter
 from .forms import (
     ActionLogForm, AttachmentForm, LetterForm, DepartmentForm, CategoryForm, StaffForm,
-    IncomingLetterForm, OutgoingLetterForm, LetterWriteForm, LetterheadForm, UserProfileForm, UserPreferencesForm, CustomPasswordChangeForm,
+    IncomingLetterForm, OutgoingLetterForm, LetterWriteForm, LetterheadForm, LetterMarkForm, UserProfileForm, UserPreferencesForm, CustomPasswordChangeForm,
     OldArchiveIncomingForm, OldArchiveOutgoingForm, OldArchiveExcelImportForm,
     ForwardLetterForm, AttachmentReminderSettingsForm, DueReminderSettingsForm, WeeklySummarySettingsForm,
 )
@@ -800,8 +800,10 @@ class LetterPdfView(LoginRequiredMixin, View):
         if not letter.has_body:
             messages.info(request, 'This letter was not written in the LMS letter editor.')
             return redirect(letter.get_absolute_url())
+        copy_param = request.GET.get('copy')
+        with_copy = letter.include_file_copy if copy_param not in ('0', '1') else copy_param == '1'
         try:
-            pdf = render_letter_pdf(letter)
+            pdf = render_letter_pdf(letter, with_copy=with_copy)
         except LetterPdfError:
             logger.exception('Letter PDF failed for letter %s', letter.pk)
             messages.error(request, 'The PDF could not be made. Please try again.')
@@ -861,10 +863,27 @@ class LetterDraftPdfPreviewView(LoginRequiredMixin, View):
             from .models import Letterhead
             letter.letterhead = Letterhead.objects.filter(pk=int(lh_id), is_active=True).first()
         letter_pk = request.POST.get('letter_pk')
+        existing = None
         if letter_pk and str(letter_pk).isdigit():
             existing = Letter.objects.filter(pk=int(letter_pk)).first()
             if existing and user_can_view_letter(request.user, existing):
                 letter.reference_no = existing.reference_no
+            else:
+                existing = None
+        from .models import LetterMark
+        for field, kind in (('stamp', LetterMark.STAMP), ('signature', LetterMark.SIGNATURE)):
+            if field not in request.POST and existing and getattr(existing, f'{field}_id'):
+                value = str(getattr(existing, f'{field}_id'))  # a locked field is not sent
+            else:
+                value = request.POST.get(field)
+            if not (value and str(value).isdigit()):
+                continue
+            mark = LetterMark.objects.filter(pk=int(value), kind=kind, is_active=True).first()
+            # Someone who may not use it only sees it if it is already on the letter.
+            if mark and (mark.can_be_used_by(request.user)
+                         or (existing and getattr(existing, f'{field}_id') == mark.pk)):
+                setattr(letter, field, mark)
+        with_copy = request.POST.get('include_file_copy') in ('on', 'true', '1')
         date_value = None
         for fmt in ('%Y-%m-%d', '%d/%m/%Y'):
             try:
@@ -879,7 +898,7 @@ class LetterDraftPdfPreviewView(LoginRequiredMixin, View):
                 date_value = None
         letter.date = date_value or timezone.localdate()
         try:
-            pdf = render_letter_pdf(letter, draft=True)
+            pdf = render_letter_pdf(letter, draft=True, with_copy=with_copy)
         except LetterPdfError:
             logger.exception('Draft letter PDF preview failed')
             return HttpResponse('The PDF preview could not be made.', status=500, content_type='text/plain')
@@ -1154,6 +1173,25 @@ def _letterhead_choices_for_page():
     return items
 
 
+def _mark_choices_for_page(form):
+    """Pictures for the stamps and signatures this form offers, to show them on the A4 page."""
+    items = []
+    for name in ('signature', 'stamp'):
+        field = form.fields.get(name)
+        if field is None:
+            continue
+        for mark in field.queryset:
+            try:
+                url = mark.image.url
+            except Exception:
+                url = ''
+            items.append({
+                'id': mark.pk, 'kind': mark.kind, 'image_url': url, 'width_mm': mark.width_mm,
+                'signer_name': mark.signer_name, 'signer_title': mark.signer_title,
+            })
+    return items
+
+
 class LetterWriteView(OutgoingLetterCreateView):
     """Write an outgoing letter in the editor; saving registers it with its number."""
     form_class = LetterWriteForm
@@ -1166,6 +1204,7 @@ class LetterWriteView(OutgoingLetterCreateView):
         ctx = super().get_context_data(**kwargs)
         ctx['form_title'] = 'Write Letter'
         ctx['letterheads_data'] = _letterhead_choices_for_page()
+        ctx['marks_data'] = _mark_choices_for_page(ctx['form'])
         return ctx
 
     def get_success_url(self):
@@ -1194,6 +1233,7 @@ class LetterWriteEditView(LetterUpdateView):
         ctx = super().get_context_data(**kwargs)
         ctx['form_title'] = f'Edit Letter: {self.object.reference_no}'
         ctx['letterheads_data'] = _letterhead_choices_for_page()
+        ctx['marks_data'] = _mark_choices_for_page(ctx['form'])
         return ctx
 
     def get_success_url(self):
@@ -2270,6 +2310,79 @@ class LetterheadSampleView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, Vi
             messages.error(request, 'The sample PDF could not be made. Check that the file is an A4 PDF or picture.')
             return redirect('letters:admin_letterheads')
         return _pdf_response(pdf, f'letterhead-{letterhead.pk}-sample.pdf')
+
+
+# ---------------------------------------------------------------------------
+# Admin: stamps and signatures for letters written in the letter editor
+# ---------------------------------------------------------------------------
+def _delete_mark_file(name):
+    from .models import LetterMark
+    if not name:
+        return
+    try:
+        LetterMark._meta.get_field('image').storage.delete(name)
+    except Exception:
+        logger.warning('Could not delete stamp/signature file %s', name, exc_info=True)
+
+
+class LetterMarkListView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
+    template_name = 'admin_dashboard/letter_marks.html'
+
+    def _render(self, request, form):
+        from .models import LetterMark
+        return render(request, self.template_name, {
+            'marks': LetterMark.objects.prefetch_related('allowed_users'),
+            'form': form,
+        })
+
+    def get(self, request):
+        return self._render(request, LetterMarkForm())
+
+    def post(self, request):
+        form = LetterMarkForm(request.POST, request.FILES)
+        if not form.is_valid():
+            return self._render(request, form)
+        mark = form.save(commit=False)
+        mark.created_by = request.user
+        mark.save()
+        form.save_m2m()
+        messages.success(request, f'"{mark.name}" added. Writers you allowed can now put it on letters.')
+        return redirect('letters:admin_letter_marks')
+
+
+class LetterMarkUpdateView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
+    template_name = 'admin_dashboard/letter_mark_form.html'
+
+    def get(self, request, pk):
+        from .models import LetterMark
+        mark = get_object_or_404(LetterMark, pk=pk)
+        return render(request, self.template_name, {'form': LetterMarkForm(instance=mark), 'mark': mark})
+
+    def post(self, request, pk):
+        from .models import LetterMark
+        mark = get_object_or_404(LetterMark, pk=pk)
+        old_name = mark.image.name
+        form = LetterMarkForm(request.POST, request.FILES, instance=mark)
+        if not form.is_valid():
+            return render(request, self.template_name, {'form': form, 'mark': mark})
+        mark = form.save()
+        if old_name and old_name != mark.image.name:
+            _delete_mark_file(old_name)
+        messages.success(request, f'"{mark.name}" saved.')
+        return redirect('letters:admin_letter_marks')
+
+
+class LetterMarkDeleteView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, View):
+    """Remove a stamp or signature. Letters lose it; PDFs already saved keep it."""
+
+    def post(self, request, pk):
+        from .models import LetterMark
+        mark = get_object_or_404(LetterMark, pk=pk)
+        name, file_name = mark.name, mark.image.name
+        mark.delete()
+        _delete_mark_file(file_name)
+        messages.success(request, f'"{name}" removed.')
+        return redirect('letters:admin_letter_marks')
 
 
 class StaffListView(LoginRequiredMixin, SuperuserOrAdminRequiredMixin, ListView):
