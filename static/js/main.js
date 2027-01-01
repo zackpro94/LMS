@@ -111,10 +111,30 @@ document.addEventListener('DOMContentLoaded', function () {
     backdrop.addEventListener('click', closeSidebar);
   }
 
-  document.querySelectorAll('.sidebar-nav-link').forEach(function (link) {
+  document.querySelectorAll('.sidebar-nav-link, .sidebar-submenu-link').forEach(function (link) {
     link.addEventListener('click', function () {
+      // A dropdown header (Old Archive, Admin Tools) only opens its list,
+      // so keep the mobile sidebar open for it.
+      if (link.getAttribute('data-bs-toggle') === 'collapse') return;
       if (window.innerWidth < 992) {
         closeSidebar();
+      }
+    });
+  });
+
+  // In the icon-only (collapsed) desktop sidebar, submenus are hidden.
+  // Clicking a dropdown header there widens the sidebar and opens the list.
+  document.querySelectorAll('.sidebar-nav-link[data-bs-toggle="collapse"]').forEach(function (toggle) {
+    toggle.addEventListener('click', function (event) {
+      if (!sidebar || !sidebar.classList.contains('collapsed')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      sidebar.classList.remove('collapsed');
+      localStorage.setItem('sidebarCollapsed', 'false');
+      updateCollapseTitle();
+      var target = document.querySelector(toggle.getAttribute('href'));
+      if (target && window.bootstrap) {
+        bootstrap.Collapse.getOrCreateInstance(target, { toggle: false }).show();
       }
     });
   });
