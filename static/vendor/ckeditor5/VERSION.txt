@@ -1,0 +1,2 @@
+CKEditor 5 v49.3.2 (npm package ckeditor5, dist/browser). Used under GPL-2.0-or-later (licenseKey: 'GPL').
+Source map comments removed so collectstatic's manifest storage does not look for .map files.

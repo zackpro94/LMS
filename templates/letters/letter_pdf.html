@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="am">
+<head>
+<meta charset="utf-8">
+<title>{{ reference_no|default:"Draft letter" }}</title>
+<style>
+  {% for f in fonts %}
+  @font-face {
+    font-family: {{ f.family }};
+    src: url("{{ f.path }}");
+    font-weight: {{ f.weight }};
+    font-style: {{ f.style }};
+  }
+  {% endfor %}
+
+  @page {
+    size: a4 portrait;
+    margin: 1.6cm 2cm 2.2cm 2cm;
+    @frame footer {
+      -pdf-frame-content: page-footer;
+      bottom: 0.9cm;
+      margin-left: 2cm;
+      margin-right: 2cm;
+      height: 0.8cm;
+    }
+  }
+
+  body { font-family: lmssans; font-size: 12pt; line-height: 1.45; color: #111111; }
+  p { margin: 0 0 6pt 0; }
+  h1 { font-size: 20pt; margin: 6pt 0; }
+  h2 { font-size: 16pt; margin: 6pt 0; }
+  h3 { font-size: 14pt; margin: 6pt 0; }
+  h4, h5, h6 { font-size: 12pt; margin: 6pt 0; }
+  blockquote { margin: 4pt 0 6pt 18pt; padding-left: 8pt; border-left: 2pt solid #cccccc; color: #333333; }
+  hr { color: #999999; }
+  table { margin: 4pt 0 8pt 0; }
+  td, th { border: 0.75pt solid #999999; padding: 3pt 5pt; vertical-align: top; }
+  th { background-color: #f1f1f1; font-weight: bold; }
+  ul, ol { margin: 0 0 6pt 0; }
+  a { color: #1d4ed8; text-decoration: underline; }
+  .pdf-image { margin: 4pt 0 8pt 0; }
+  .pdf-caption { font-size: 9pt; color: #555555; text-align: center; font-style: italic; }
+
+  table.lh, table.lh td { border: none; padding: 0; }
+  .lh-name-am { font-size: 17pt; font-weight: bold; color: #0b3b8c; }
+  .lh-name-en { font-size: 11pt; font-weight: bold; color: #0b3b8c; letter-spacing: 1pt; }
+  .lh-meta { font-size: 11pt; text-align: right; line-height: 1.6; }
+  .lh-rule { border-bottom: 1.5pt solid #0b3b8c; margin: 4pt 0 14pt 0; height: 1pt; }
+  .to { margin: 0 0 2pt 0; }
+  .to-name { font-weight: bold; margin: 0 0 10pt 0; }
+  .subject { text-align: center; font-weight: bold; text-decoration: underline; margin: 6pt 0 12pt 0; }
+  .draft { color: #b45309; }
+  .footer { font-size: 8pt; color: #777777; text-align: center; }
+</style>
+</head>
+<body>
+  <table class="lh">
+    <tr>
+      <td style="width: 62pt; vertical-align: middle;">
+        {% if logo_path %}<img src="{{ logo_path }}" style="width: 54pt; height: 50pt;">{% endif %}
+      </td>
+      <td style="vertical-align: middle;">
+        <div class="lh-name-am">{{ company_am }}</div>
+        <div class="lh-name-en">{{ company_en|upper }}</div>
+      </td>
+      <td class="lh-meta" style="width: 190pt; vertical-align: middle;">
+        ቁጥር፦ {% if draft %}<span class="draft">{% if reference_no %}{{ reference_no }}{% else %}ሲቀመጥ ይሰጣል{% endif %}</span>{% else %}<b>{{ reference_no }}</b>{% endif %}<br>
+        ቀን፦ {{ date_et|default:"—" }}
+      </td>
+    </tr>
+  </table>
+  <div class="lh-rule"></div>
+
+  {% if recipient %}
+    {% if recipient_prefix %}<p class="to">{{ recipient_prefix }}</p>{% endif %}
+    <p class="to-name">{{ recipient|linebreaksbr }}</p>
+  {% endif %}
+  {% if attention_to %}<p class="to">ትኩረት፦ {{ attention_to }}</p>{% endif %}
+  {% if subject %}<p class="subject">ጉዳዩ፦ {{ subject }}</p>{% endif %}
+
+  <div class="letter-body">{{ body|safe }}</div>
+
+  <div id="page-footer" class="footer">
+    {% if reference_no %}{{ reference_no }} · {% endif %}{{ company_en }} · <pdf:pagenumber> / <pdf:pagecount>
+  </div>
+</body>
+</html>

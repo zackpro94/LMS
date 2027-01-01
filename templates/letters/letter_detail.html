@@ -9,6 +9,23 @@
 <p class="text-muted small mb-0 mt-1 text-truncate" style="max-width: 60vw;">{{ letter.subject }}</p>
 {% endblock %}
 
+{% block extra_css %}
+{% if letter.has_body %}
+<link rel="stylesheet" href="{% static 'vendor/ckeditor5/ckeditor5-content.css' %}">
+<style>
+  @font-face { font-family: 'LMS Letter Sans'; src: url("{% static 'fonts/LMSLetterSans-Regular.ttf' %}") format('truetype'); font-weight: 400; font-display: swap; }
+  @font-face { font-family: 'LMS Letter Sans'; src: url("{% static 'fonts/LMSLetterSans-Bold.ttf' %}") format('truetype'); font-weight: 700; font-display: swap; }
+  @font-face { font-family: 'LMS Letter Serif'; src: url("{% static 'fonts/LMSLetterSerif-Regular.ttf' %}") format('truetype'); font-weight: 400; font-display: swap; }
+  @font-face { font-family: 'LMS Letter Serif'; src: url("{% static 'fonts/LMSLetterSerif-Bold.ttf' %}") format('truetype'); font-weight: 700; font-display: swap; }
+  .letter-body-view { background: #fff; color: #111; border: 1px solid var(--border-color, #e2e8f0); border-radius: 12px;
+                      padding: 1.5rem 1.75rem; font-family: 'LMS Letter Sans', sans-serif; font-size: 12pt; line-height: 1.45;
+                      max-height: 70vh; overflow: auto; }
+  .letter-body-view p { margin: 0 0 6pt; }
+  .letter-body-view img { max-width: 100%; height: auto; }
+</style>
+{% endif %}
+{% endblock %}
+
 {% block content %}
 <!-- Back navigation -->
 <nav class="letter-breadcrumb mb-3" aria-label="Breadcrumb">
@@ -434,6 +451,39 @@
     </div>
     {% endif %}
 
+    <!-- The letter written in the LMS letter editor -->
+    {% if letter.has_body %}
+    <div class="card card-glass mb-4" id="letter-content">
+      <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h6 class="mb-0"><i class="bi bi-file-richtext me-2"></i>Letter (ደብዳቤ)</h6>
+        <div class="d-flex flex-wrap gap-2">
+          <a href="{% url 'letters:letter_pdf' letter.pk %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-file-earmark-pdf"></i> Open PDF
+          </a>
+          <a href="{% url 'letters:letter_pdf' letter.pk %}?download=1" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-download"></i> Download
+          </a>
+          {% if can_edit and not letter.is_cancelled and letter.reference_no %}
+          <form method="post" action="{% url 'letters:letter_pdf_attach' letter.pk %}" class="d-inline">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm btn-primary" title="Save the PDF of this letter in the attachments (replaces the earlier letter PDF)">
+              <i class="bi bi-paperclip"></i> {% if letter_pdf_attachment %}Update PDF attachment{% else %}Attach PDF{% endif %}
+            </button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      <div class="card-body">
+        {% if letter.letter_type == 'DIGITAL' %}
+        <p class="small text-muted mb-3"><i class="bi bi-info-circle me-1"></i>Digital letter: LMS attaches this letter as a PDF{% if letter_pdf_attachment %} ({{ letter_pdf_attachment.filename }}){% endif %} and updates it when the letter is edited.</p>
+        {% else %}
+        <p class="small text-muted mb-3"><i class="bi bi-info-circle me-1"></i>Hardcopy letter: no PDF is attached automatically. Use "Attach PDF" if you want one.</p>
+        {% endif %}
+        <div class="letter-body-view ck-content">{{ letter.safe_body_html|safe }}</div>
+      </div>
+    </div>
+    {% endif %}
+
     <!-- Attachments -->
     <div class="card card-glass mb-4">
       <div class="card-header d-flex justify-content-between align-items-center">
@@ -458,7 +508,7 @@
             {% include 'includes/attachment_icon.html' with filename=att.filename %}
             {% endif %}
             <div class="attachment-item__info flex-grow-1 min-w-0">
-              <strong class="d-block text-truncate">{{ att.filename }}</strong>
+              <strong class="d-block text-truncate">{{ att.filename }}{% if att.is_generated_letter %} <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill ms-1" style="font-size:0.68rem;" title="Made by LMS from the letter written in the letter editor"><i class="bi bi-file-richtext"></i> Letter PDF</span>{% endif %}</strong>
               <small class="text-muted d-block mt-1">
                 {{ att.file_size_display }}
                 · {% if att.uploaded_by %}{{ att.uploaded_by.get_full_name|default:att.uploaded_by.username }}{% else %}System{% endif %}

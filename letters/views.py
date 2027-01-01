@@ -693,6 +693,7 @@ class LetterDetailView(LoginRequiredMixin, CanViewLetterMixin, DetailView):
         can_close = user_can_close(self.request.user, letter)
 
         ctx['attachments'] = letter.attachments.select_related('uploaded_by')
+        ctx['letter_pdf_attachment'] = letter.attachments.filter(is_generated_letter=True).order_by('-pk').first()
         ctx['action_logs'] = letter.actions.select_related('action_by')
         ctx['action_form'] = ActionLogForm(can_close=can_close, letter=letter)
         ctx['attachment_form'] = AttachmentForm()
@@ -754,6 +755,133 @@ class LetterDetailView(LoginRequiredMixin, CanViewLetterMixin, DetailView):
 
 
 # ---------------------------------------------------------------------------
+# Letter editor: PDF of the letter text
+# ---------------------------------------------------------------------------
+def _letter_pdf_snapshot(letter):
+    """The values printed on the letter PDF, to see whether it must be redone."""
+    from .letter_body import LETTER_PDF_FIELDS
+    return tuple(str(getattr(letter, name) or '') for name in LETTER_PDF_FIELDS)
+
+
+def _sync_letter_pdf_with_message(request, letter):
+    """Attach or refresh the PDF; a PDF problem never loses the saved letter."""
+    from .letter_body import sync_letter_pdf
+    try:
+        attachment = sync_letter_pdf(letter, request.user)
+    except Exception:
+        logger.exception('Letter PDF failed for letter %s', letter.pk)
+        messages.warning(
+            request,
+            f'Letter {letter.reference_no} was saved, but its PDF could not be made. '
+            'Open the letter and press "Attach PDF" to try again.',
+        )
+        return None
+    if attachment:
+        messages.info(request, f'PDF {attachment.filename} attached to the letter.')
+    return attachment
+
+
+def _pdf_response(pdf, filename, download=False):
+    response = HttpResponse(pdf, content_type='application/pdf')
+    disposition = 'attachment' if download else 'inline'
+    response['Content-Disposition'] = f'{disposition}; filename="{filename}"'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+class LetterPdfView(LoginRequiredMixin, View):
+    """The letter written in the editor, as PDF (opened in the browser)."""
+
+    def get(self, request, pk):
+        from .letter_body import LetterPdfError, pdf_filename, render_letter_pdf
+        letter = get_object_or_404(Letter, pk=pk)
+        if not user_can_view_letter(request.user, letter):
+            raise Http404
+        if not letter.has_body:
+            messages.info(request, 'This letter was not written in the LMS letter editor.')
+            return redirect(letter.get_absolute_url())
+        try:
+            pdf = render_letter_pdf(letter)
+        except LetterPdfError:
+            logger.exception('Letter PDF failed for letter %s', letter.pk)
+            messages.error(request, 'The PDF could not be made. Please try again.')
+            return redirect(letter.get_absolute_url())
+        return _pdf_response(pdf, pdf_filename(letter), download=request.GET.get('download') == '1')
+
+
+class LetterPdfAttachView(LoginRequiredMixin, View):
+    """Attach the letter PDF now (or replace it), for Digital and Hardcopy letters alike."""
+
+    def post(self, request, pk):
+        from .letter_body import sync_letter_pdf
+        letter = get_object_or_404(Letter, pk=pk)
+        if not user_can_edit_letter(request.user, letter):
+            raise Http404
+        if letter.is_cancelled:
+            messages.error(request, 'This letter is cancelled (ተሰርዟል), so its PDF is kept as it was.')
+        elif not letter.has_body:
+            messages.error(request, 'Write the letter in the letter editor first.')
+        elif not letter.reference_no:
+            messages.error(request, 'The letter needs a reference number first.')
+        else:
+            try:
+                attachment = sync_letter_pdf(letter, request.user, force=True)
+            except Exception:
+                logger.exception('Letter PDF failed for letter %s', letter.pk)
+                messages.error(request, 'The PDF could not be made. Please try again.')
+            else:
+                messages.success(request, f'PDF {attachment.filename} attached to the letter.')
+        return redirect(f'{letter.get_absolute_url()}#letter-content')
+
+
+class LetterDraftPdfPreviewView(LoginRequiredMixin, View):
+    """
+    Preview the letter as PDF from the form, before it is saved. Nothing is
+    stored; without a saved number the PDF says the number comes on saving.
+    """
+
+    def post(self, request):
+        from .letter_body import (
+            LetterPdfError, MAX_BODY_BYTES, render_letter_pdf, sanitize_letter_html,
+        )
+        from .ethiopian_calendar import parse_ethiopian_date
+        raw = request.POST.get('body_html', '')
+        if len(raw.encode('utf-8')) > MAX_BODY_BYTES:
+            return HttpResponse('The letter is too large to preview.', status=413, content_type='text/plain')
+        letter = Letter(
+            direction=Letter.OUTGOING,
+            subject=request.POST.get('subject', '')[:300],
+            recipient=request.POST.get('recipient', '')[:200],
+            attention_to=request.POST.get('attention_to', '')[:200],
+            body_html=sanitize_letter_html(raw),
+        )
+        letter_pk = request.POST.get('letter_pk')
+        if letter_pk and str(letter_pk).isdigit():
+            existing = Letter.objects.filter(pk=int(letter_pk)).first()
+            if existing and user_can_view_letter(request.user, existing):
+                letter.reference_no = existing.reference_no
+        date_value = None
+        for fmt in ('%Y-%m-%d', '%d/%m/%Y'):
+            try:
+                date_value = datetime.strptime(request.POST.get('date', '').strip(), fmt).date()
+                break
+            except ValueError:
+                continue
+        if not date_value and request.POST.get('ethiopian_date'):
+            try:
+                date_value = parse_ethiopian_date(request.POST['ethiopian_date'])
+            except Exception:
+                date_value = None
+        letter.date = date_value or timezone.localdate()
+        try:
+            pdf = render_letter_pdf(letter, draft=True)
+        except LetterPdfError:
+            logger.exception('Draft letter PDF preview failed')
+            return HttpResponse('The PDF preview could not be made.', status=500, content_type='text/plain')
+        return _pdf_response(pdf, 'letter-preview.pdf')
+
+
+# ---------------------------------------------------------------------------
 # Create / Edit letter
 # ---------------------------------------------------------------------------
 class LetterCreateView(LoginRequiredMixin, CreateView):
@@ -774,6 +902,7 @@ class LetterCreateView(LoginRequiredMixin, CreateView):
             action=f'Letter created ({self.object.get_direction_display()})',
             action_by=self.request.user,
         )
+        _sync_letter_pdf_with_message(self.request, self.object)
         
         # Send assignment notification if assigned to someone
         if self.object.assigned_person:
@@ -885,6 +1014,7 @@ class LetterUpdateView(LoginRequiredMixin, CanEditLetterMixin, UpdateView):
 
         old_assigned_person = self.object.assigned_person
         old_status = self.object.status
+        old_pdf_fields = _letter_pdf_snapshot(Letter.objects.get(pk=self.object.pk))
 
         response = super().form_valid(form)
 
@@ -912,6 +1042,11 @@ class LetterUpdateView(LoginRequiredMixin, CanEditLetterMixin, UpdateView):
             action='Letter details updated',
             action_by=self.request.user,
         )
+        if (
+            _letter_pdf_snapshot(self.object) != old_pdf_fields
+            or not self.object.attachments.filter(is_generated_letter=True).exists()
+        ):
+            _sync_letter_pdf_with_message(self.request, self.object)
 
         # Send assignment notification if assigned person changed
         if self.object.assigned_person and self.object.assigned_person != old_assigned_person:
