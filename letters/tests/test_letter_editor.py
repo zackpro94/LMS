@@ -52,6 +52,10 @@ class LetterStorageMixin:
         self._old_inner = self._storage._storage
         self._storage._storage = FileSystemStorage(location=self._media, base_url='/media/')
 
+    def _read(self, attachment):
+        with self._storage._storage.open(attachment.file.name, 'rb') as handle:
+            return handle.read()
+
     def tearDown(self):
         self._storage._storage = self._old_inner
         shutil.rmtree(self._media, ignore_errors=True)
@@ -122,9 +126,9 @@ class PreparePdfHtmlTest(TestCase):
             '<p style="font-family:Arial">a</p>'
         )
         self.assertNotIn('<figure', html)
-        self.assertIn('<table style="width:50%;"', html)
-        self.assertIn('width:120.5pt;height:60.2pt;', html)  # 25% of the A4 text width
-        self.assertIn('width:481.9pt;', html)  # 600pt picture shrunk to the page width
+        self.assertIn('<table style="width:50.0%"', html)
+        self.assertIn('width:120.5pt;height:60.2pt', html)  # 25% of the A4 text width
+        self.assertIn('width:481.9pt;height:240.9pt', html)  # 600pt picture shrunk to the page width
         self.assertIn('<pdf:nextpage>', html)
         self.assertIn('font-size:12.0pt', html)
         self.assertIn('font-family:lmsserif', html)
@@ -226,8 +230,7 @@ class LetterEditorViewTest(LetterStorageMixin, TestCase):
         self.assertTrue(attachment.filename.startswith(f'AE-FIN-0001-{year:02d}'))
         self.assertTrue(attachment.filename.endswith('.pdf'))
         self.assertEqual(attachment.uploaded_by, self.user)
-        with attachment.file.open('rb') as handle:
-            text, _pages = _pdf_text(handle.read())
+        text, _pages = _pdf_text(self._read(attachment))
         self.assertIn(letter.reference_no, text)
         self.assertTrue(ActionLog.objects.filter(letter=letter, action='Letter PDF attached').exists())
 
@@ -283,8 +286,7 @@ class LetterEditorViewTest(LetterStorageMixin, TestCase):
         generated.refresh_from_db()
         self.assertEqual(generated.short_code, old_short)  # share link still works
         self.assertFalse(generated.file.storage.exists(old_name))
-        with generated.file.open('rb') as handle:
-            text, _pages = _pdf_text(handle.read())
+        text, _pages = _pdf_text(self._read(generated))
         self.assertIn('አዲስ ጽሑፍ', text)
         self.assertTrue(Attachment.objects.filter(pk=other.pk).exists())
         self.assertTrue(ActionLog.objects.filter(letter=letter, action='Letter PDF updated').exists())
