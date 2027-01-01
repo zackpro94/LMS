@@ -291,15 +291,31 @@ class OutgoingLetterForm(LetterForm):
         fields = [
             'direction', 'letter_type', 'date', 'recipient', 'attention_to', 'subject',
             'category', 'priority', 'assigned_department', 'assigned_person',
-            'status', 'related_letter', 'due_date',
+            'status', 'related_letter', 'due_date', 'body_html',
         ]
         widgets = {
             'date': forms.DateInput(attrs={'type': 'date', 'class': 'greg-date-input form-control'}),
             'due_date': forms.DateInput(attrs={'type': 'date', 'class': 'greg-due-date-input form-control'}),
+            'body_html': forms.Textarea(attrs={'id': 'id_body_html', 'class': 'd-none', 'rows': 4}),
         }
+        labels = {
+            'body_html': 'Letter (ደብዳቤ)',
+        }
+
+    def clean_body_html(self):
+        from .letter_body import MAX_BODY_BYTES, sanitize_letter_html
+        raw = self.cleaned_data.get('body_html') or ''
+        if len(raw.encode('utf-8')) > MAX_BODY_BYTES:
+            raise forms.ValidationError(
+                'The letter is too large (pictures take most of the space). '
+                f'Keep it under {MAX_BODY_BYTES // (1024 * 1024)} MB by using fewer or smaller pictures.'
+            )
+        return sanitize_letter_html(raw)
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, user=user, **kwargs)
+        if 'body_html' in self.fields:
+            self.fields['body_html'].required = False
         # Remove sender and reference_no fields
         if 'sender' in self.fields:
             del self.fields['sender']

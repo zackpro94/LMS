@@ -213,6 +213,11 @@ class Letter(models.Model):
         max_length=20, blank=True,
         help_text='The status the letter had when it was cancelled, used if it is restored.',
     )
+    body_html = models.TextField(
+        blank=True,
+        help_text='The letter itself, written in the LMS letter editor (cleaned HTML). '
+                  'Digital letters with a body get a PDF of it as an attachment.',
+    )
     external_ref = models.CharField(
         max_length=150, unique=True, null=True, blank=True,
         help_text='Set when another app registered this letter through the API '
@@ -242,6 +247,18 @@ class Letter(models.Model):
     # ------------------------------------------------------------------
     # Computed properties
     # ------------------------------------------------------------------
+    @property
+    def has_body(self):
+        """True if the letter was written in the LMS letter editor."""
+        from .letter_body import body_is_empty
+        return not body_is_empty(self.body_html)
+
+    @property
+    def safe_body_html(self):
+        """The letter text, cleaned again before it is shown in a page."""
+        from .letter_body import sanitize_letter_html
+        return sanitize_letter_html(self.body_html)
+
     @property
     def is_cancelled(self):
         return self.status == self.CANCELLED
@@ -459,6 +476,11 @@ class Attachment(models.Model):
     access_count = models.IntegerField(default=0, help_text='Number of times the shared link has been accessed')
     last_accessed = models.DateTimeField(null=True, blank=True, help_text='Last time the shared link was accessed')
     expires_at = models.DateTimeField(null=True, blank=True, help_text='Expiration date for the shared link (optional)')
+    is_generated_letter = models.BooleanField(
+        default=False,
+        help_text='PDF that LMS made from the letter written in the letter editor. '
+                  'It is replaced when the letter text changes.',
+    )
 
     def __str__(self):
         return f'Attachment: {self.filename} → {self.letter}'

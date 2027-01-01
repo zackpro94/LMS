@@ -21,6 +21,9 @@ urlpatterns = [
     path('letters/<int:pk>/delete/', views.LetterDeleteView.as_view(), name='letter_delete'),
     path('letters/<int:pk>/cancel/', views.LetterCancelView.as_view(), name='letter_cancel'),
     path('letters/<int:pk>/restore/', views.LetterRestoreView.as_view(), name='letter_restore'),
+    path('letters/<int:pk>/letter-pdf/', views.LetterPdfView.as_view(), name='letter_pdf'),
+    path('letters/<int:pk>/letter-pdf/attach/', views.LetterPdfAttachView.as_view(), name='letter_pdf_attach'),
+    path('letters/letter-pdf/preview/', views.LetterDraftPdfPreviewView.as_view(), name='letter_pdf_preview'),
     path('letters/bulk-action/', views.BulkActionView.as_view(), name='bulk_action'),
     
     # Letter search & OCR API
