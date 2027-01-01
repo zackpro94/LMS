@@ -194,11 +194,11 @@ _EN_SUBJECT_PREFIX_RE = re.compile(r'^(subject|re|subj)\s*[:\-]\s*', re.I)
 LABELS = {
     'AM': {
         'ref': 'ቁጥር፦', 'date': 'ቀን፦', 'to': 'ለ', 'attention': 'ትኩረት፦', 'subject': 'ጉዳዩ፦',
-        'pending': 'ሲቀመጥ ይሰጣል', 'page': 'ገጽ',
+        'pending': 'ሲቀመጥ ይሰጣል', 'page': 'ገጽ', 'copy': 'ግልባጭ',
     },
     'EN': {
         'ref': 'Ref. No.:', 'date': 'Date:', 'to': 'To:', 'attention': 'Attn:', 'subject': 'Subject:',
-        'pending': 'Given on saving', 'page': 'Page',
+        'pending': 'Given on saving', 'page': 'Page', 'copy': 'FILE COPY',
     },
 }
 
@@ -460,7 +460,7 @@ def _letterhead_file(letterhead, tmpdir):
     return path
 
 
-def letter_pdf_context(letter, draft=False, letterhead=None, letterhead_path=None):
+def letter_pdf_context(letter, draft=False, letterhead=None, letterhead_path=None, marks=None, copy=False):
     lang = letter_language(letter)
     if lang == 'EN':
         ref_label, recipient = LABELS['EN']['to'], english_recipient(letter.recipient)
@@ -492,19 +492,89 @@ def letter_pdf_context(letter, draft=False, letterhead=None, letterhead_path=Non
         'body': prepare_body_for_pdf(letter.body_html),
         'letterhead': letterhead if letterhead_path else None,
         'letterhead_path': letterhead_path,
+        'stamp_mark': (marks or {}).get('stamp'),
+        'signature_mark': (marks or {}).get('signature'),
+        'copy': copy,
     }
+
+
+MARK_MAX_WIDTH_MM = 80
+MM_TO_PT = 72 / 25.4
+
+
+def _mark_file(mark, tmpdir, tag):
+    """
+    Copy a stamp or signature picture to a local file and work out its printed
+    size. Returns a dict for the template, or None if it cannot be used.
+    """
+    import os
+    from PIL import Image
+    suffix = os.path.splitext(mark.image.name or '')[1].lower()
+    if suffix not in ('.png', '.jpg', '.jpeg'):
+        return None
+    path = os.path.join(tmpdir, f'{tag}{suffix}')
+    with mark.image.storage.open(mark.image.name, 'rb') as src, open(path, 'wb') as dst:
+        dst.write(src.read())
+    with Image.open(path) as im:
+        w_px, h_px = im.size
+    if not w_px or not h_px:
+        return None
+    width = min(max(int(mark.width_mm or 40), 10), MARK_MAX_WIDTH_MM) * MM_TO_PT
+    return {
+        'path': path,
+        'width': f'{width:.1f}',
+        'height': f'{width * h_px / w_px:.1f}',
+        'cell_width': f'{max(width, 180):.1f}',
+        'name': (getattr(mark, 'signer_name', '') or '').strip(),
+        'title': (getattr(mark, 'signer_title', '') or '').strip(),
+    }
+
+
+def _letter_marks(letter, tmpdir):
+    """The letter's stamp and signature pictures, ready for the PDF."""
+    marks = {}
+    for field in ('stamp', 'signature'):
+        if not getattr(letter, f'{field}_id', None):
+            continue
+        mark = getattr(letter, field, None)
+        if not mark or not mark.is_active:
+            continue
+        try:
+            info = _mark_file(mark, tmpdir, field)
+        except Exception:
+            logger.warning('%s %s could not be read; left off the PDF', field, mark.pk, exc_info=True)
+            info = None
+        if info:
+            marks[field] = info
+    return marks
 
 
 class LetterPdfError(Exception):
     pass
 
 
-def render_letter_pdf(letter, draft=False):
-    """Return the letter as PDF bytes. Raises LetterPdfError if it cannot be made."""
+def _merge_pdfs(parts):
+    from pypdf import PdfWriter
+    writer = PdfWriter()
+    for part in parts:
+        writer.append(io.BytesIO(part))
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def render_letter_pdf(letter, draft=False, with_copy=False):
+    """
+    Return the letter as PDF bytes. Raises LetterPdfError if it cannot be made.
+
+    with_copy adds the same letter again after it, without the letterhead and
+    marked as the file copy (ግልባጭ), for printing.
+    """
     import tempfile
     from xhtml2pdf import pisa
 
     letterhead = resolve_letterhead(letter)
+    parts = []
     with tempfile.TemporaryDirectory(prefix='lms-letter-') as tmpdir:
         lh_path = None
         if letterhead:
@@ -512,19 +582,31 @@ def render_letter_pdf(letter, draft=False):
                 lh_path = _letterhead_file(letterhead, tmpdir)
             except Exception:
                 logger.warning('Letterhead %s could not be read; using the built-in header', letterhead.pk, exc_info=True)
-        html = render_to_string(
-            'letters/letter_pdf.html',
-            letter_pdf_context(letter, draft=draft, letterhead=letterhead, letterhead_path=lh_path),
-        )
-        out = io.BytesIO()
-        result = pisa.CreatePDF(
-            src=html, dest=out, link_callback=_make_link_callback([lh_path]), encoding='utf-8',
-            **_resource_policy_kwargs(tmpdir),
-        )
-    data = out.getvalue()
-    if result.err or not data.startswith(b'%PDF-'):
-        raise LetterPdfError(f'xhtml2pdf reported {result.err} error(s)')
-    return data
+        marks = _letter_marks(letter, tmpdir)
+        extra = [lh_path] + [m['path'] for m in marks.values()]
+        for copy in ((False, True) if with_copy else (False,)):
+            html = render_to_string(
+                'letters/letter_pdf.html',
+                letter_pdf_context(
+                    letter, draft=draft, letterhead=letterhead, letterhead_path=lh_path,
+                    marks=marks, copy=copy,
+                ),
+            )
+            out = io.BytesIO()
+            result = pisa.CreatePDF(
+                src=html, dest=out, link_callback=_make_link_callback(extra), encoding='utf-8',
+                **_resource_policy_kwargs(tmpdir),
+            )
+            data = out.getvalue()
+            if result.err or not data.startswith(b'%PDF-'):
+                raise LetterPdfError(f'xhtml2pdf reported {result.err} error(s)')
+            parts.append(data)
+    if len(parts) == 1:
+        return parts[0]
+    try:
+        return _merge_pdfs(parts)
+    except Exception as exc:
+        raise LetterPdfError(f'Could not add the file copy: {exc}') from exc
 
 
 def pdf_filename(letter):
@@ -586,4 +668,7 @@ def sync_letter_pdf(letter, user, force=False):
     return attachment
 
 
-LETTER_PDF_FIELDS = ('body_html', 'subject', 'recipient', 'attention_to', 'date', 'reference_no', 'letter_type', 'letter_language', 'letterhead_id')
+LETTER_PDF_FIELDS = (
+    'body_html', 'subject', 'recipient', 'attention_to', 'date', 'reference_no', 'letter_type',
+    'letter_language', 'letterhead_id', 'stamp_id', 'signature_id',
+)

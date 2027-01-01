@@ -463,6 +463,9 @@
           <a href="{% url 'letters:letter_pdf' letter.pk %}?download=1" class="btn btn-sm btn-outline-secondary">
             <i class="bi bi-download"></i> Download
           </a>
+          <a href="{% url 'letters:letter_pdf' letter.pk %}?copy={% if letter.include_file_copy %}0{% else %}1{% endif %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary" title="{% if letter.include_file_copy %}Open the letter without the file copy{% else %}Open the letter with a file copy (ግልባጭ) without the letterhead, for printing{% endif %}">
+            <i class="bi bi-files"></i> {% if letter.include_file_copy %}Without file copy{% else %}With file copy{% endif %}
+          </a>
           {% if can_edit and not letter.is_cancelled %}
           <a href="{% url 'letters:letter_write_edit' letter.pk %}" class="btn btn-sm btn-outline-primary">
             <i class="bi bi-pencil-square"></i> Edit letter text
@@ -485,6 +488,13 @@
         <p class="small text-muted mb-3"><i class="bi bi-info-circle me-1"></i>Hardcopy letter: no PDF is attached automatically. Use "Attach PDF" if you want one.</p>
         {% endif %}
         <div class="letter-body-view ck-content">{{ letter.safe_body_html|safe }}</div>
+        {% if letter.signature_id or letter.stamp_id or letter.include_file_copy %}
+        <p class="small text-muted mt-3 mb-0"><i class="bi bi-patch-check me-1"></i>
+          {% if letter.signature_id %}Signature: {{ letter.signature.name }}. {% endif %}
+          {% if letter.stamp_id %}Stamp: {{ letter.stamp.name }}. {% endif %}
+          {% if letter.include_file_copy %}Opens with a file copy (ግልባጭ).{% endif %}
+        </p>
+        {% endif %}
       </div>
     </div>
     {% elif letter.direction == 'OUTGOING' and not letter.is_old_archive and not letter.is_cancelled and can_edit %}

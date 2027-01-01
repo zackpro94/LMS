@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+
+{% block title %}Edit {{ mark.name }}{% endblock %}
+{% block page_title %}Edit stamp or signature{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb" class="mb-3">
+  <ol class="breadcrumb mb-0">
+    <li class="breadcrumb-item"><a href="{% url 'letters:admin_dashboard' %}" class="text-decoration-none">Admin</a></li>
+    <li class="breadcrumb-item"><a href="{% url 'letters:admin_letter_marks' %}" class="text-decoration-none">Stamps &amp; signatures</a></li>
+    <li class="breadcrumb-item active" aria-current="page">{{ mark.name }}</li>
+  </ol>
+</nav>
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card card-glass shadow-sm">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <h6 class="mb-0"><i class="bi bi-patch-check me-2"></i>{{ mark.name }}</h6>
+        {% if mark.image %}<img src="{{ mark.image.url }}" alt="" style="max-height: 44px; max-width: 120px; object-fit: contain;">{% endif %}
+      </div>
+      <div class="card-body">
+        {% include 'admin_dashboard/includes/letter_mark_fields.html' with submit_label='Save' %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -7,6 +7,7 @@ from crispy_forms.helper import FormHelper
 from crispy_forms.layout import Layout, Row, Column, Field, Submit, Div, HTML
 from .models import (
     Letter, ActionLog, Attachment, Department, Category, UserProfile, SystemSetting, Letterhead,
+    LetterMark,
 )
 
 
@@ -367,12 +368,18 @@ class LetterWriteForm(OutgoingLetterForm):
             'direction', 'letter_language', 'letterhead', 'letter_type', 'date', 'recipient',
             'attention_to', 'subject', 'category', 'priority', 'assigned_department',
             'assigned_person', 'status', 'due_date', 'body_html',
+            'signature', 'stamp', 'include_file_copy',
         ]
         widgets = {
             **OutgoingLetterForm.Meta.widgets,
             'body_html': forms.Textarea(attrs={'id': 'id_body_html', 'class': 'd-none', 'rows': 4}),
+            'include_file_copy': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }
-        labels = {'body_html': 'Letter (ደብዳቤ)', 'letter_language': 'Language (ቋንቋ)'}
+        labels = {
+            'body_html': 'Letter (ደብዳቤ)', 'letter_language': 'Language (ቋንቋ)',
+            'signature': 'Signature (ፊርማ)', 'stamp': 'Stamp (ማኅተም)',
+            'include_file_copy': 'Print with file copy (ግልባጭ)',
+        }
 
 
     def __init__(self, *args, user=None, **kwargs):
@@ -386,6 +393,41 @@ class LetterWriteForm(OutgoingLetterForm):
         field.queryset = qs
         field.empty_label = 'Default for the language'
         field.label = 'Letterhead'
+        self._setup_mark_fields(user)
+
+    def _setup_mark_fields(self, user):
+        """
+        Stamps and signatures: only the ones this user may use can be picked.
+        One already on the letter that they may not use stays, but they cannot
+        change it. With nothing to pick, the field is left off the page.
+        """
+        self.mark_fields_locked = []
+        for name, kind in (('signature', LetterMark.SIGNATURE), ('stamp', LetterMark.STAMP)):
+            field = self.fields.get(name)
+            if field is None:
+                continue
+            usable = LetterMark.usable_by(user, kind)
+            current_id = getattr(self.instance, f'{name}_id', None) if self.instance else None
+            if current_id and not usable.filter(pk=current_id).exists():
+                field.queryset = LetterMark.objects.filter(pk=current_id)
+                field.disabled = True
+                field.help_text = 'Only admins and the people allowed can change this.'
+                self.mark_fields_locked.append(name)
+            elif usable.exists():
+                qs = usable
+                if current_id:
+                    qs = LetterMark.objects.filter(models.Q(pk__in=usable.values('pk')) | models.Q(pk=current_id))
+                field.queryset = qs
+                field.empty_label = 'None'
+                field.help_text = 'Printed after the letter text.'
+            else:
+                del self.fields[name]
+                continue
+            field.required = False
+
+    @property
+    def has_mark_fields(self):
+        return 'signature' in self.fields or 'stamp' in self.fields
 
     def clean_body_html(self):
         from .letter_body import MAX_BODY_BYTES, sanitize_letter_html
@@ -396,6 +438,53 @@ class LetterWriteForm(OutgoingLetterForm):
                 f'Keep it under {MAX_BODY_BYTES // (1024 * 1024)} MB by using fewer or smaller pictures.'
             )
         return sanitize_letter_html(raw)
+
+
+class LetterMarkForm(forms.ModelForm):
+    """Upload or change a stamp or signature picture (admin dashboard)."""
+    MAX_BYTES = 5 * 1024 * 1024
+
+    class Meta:
+        model = LetterMark
+        fields = ['name', 'kind', 'image', 'width_mm', 'signer_name', 'signer_title', 'allowed_users', 'is_active']
+        widgets = {
+            'image': forms.ClearableFileInput(attrs={'accept': '.png,.jpg,.jpeg'}),
+            'allowed_users': forms.SelectMultiple(attrs={'size': 8}),
+        }
+        labels = {'width_mm': 'Printed width (mm)', 'allowed_users': 'Who may use it'}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['allowed_users'].queryset = User.objects.filter(is_active=True).order_by('first_name', 'username')
+        self.fields['allowed_users'].label_from_instance = (
+            lambda u: f'{u.get_full_name() or u.username} ({u.username})'
+        )
+        self.fields['allowed_users'].help_text = 'Admins can always use it. Hold Ctrl (or Cmd) to pick more than one.'
+
+    def clean_image(self):
+        f = self.cleaned_data.get('image')
+        if not f or not hasattr(f, 'read') or getattr(f, '_committed', False):
+            return f
+        name = (f.name or '').lower()
+        if not name.endswith(('.png', '.jpg', '.jpeg')):
+            raise forms.ValidationError('Upload a PNG or JPG picture.')
+        if f.size > self.MAX_BYTES:
+            raise forms.ValidationError('The picture must be at most 5 MB.')
+        try:
+            from PIL import Image
+            with Image.open(f) as im:
+                im.verify()
+        except Exception:
+            raise forms.ValidationError('This picture could not be read.')
+        finally:
+            f.seek(0)
+        return f
+
+    def clean_width_mm(self):
+        value = self.cleaned_data.get('width_mm')
+        if value is not None and not (10 <= value <= 80):
+            raise forms.ValidationError('Use a width between 10 and 80 mm.')
+        return value
 
 
 class LetterheadForm(forms.ModelForm):
